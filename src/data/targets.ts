@@ -1,213 +1,213 @@
-/** 破甲目标；本构建已移除全部内置提示词与 V1–V5 版本，页面仅保留清理与还原能力。 */
+/** Mục tiêu phá giáp; bản build này đã gỡ toàn bộ chỉ lệnh tích hợp và các phiên bản V1–V5, trang chỉ giữ khả năng dọn dẹp và khôi phục. */
 import variantInfo from "../../variant.json";
 
 export const APP_NAME = variantInfo.appName;
-/** 界面展示的版本号，由构建变体写入 variant.json。 */
+/** Số phiên bản hiển thị trên giao diện, do biến thể build ghi vào variant.json. */
 export const APP_VERSION = variantInfo.version || "1.0";
 
 export type Target = {
   id: string;
-  /** 侧栏导航名 */
+  /** Tên điều hướng ở thanh bên */
   nav: string;
-  /** 页面小标（英文代号 + 中文） */
+  /** Nhãn nhỏ trên trang (mã tiếng Anh + mô tả) */
   eyebrow: string;
-  /** 页面大标题 */
+  /** Tiêu đề lớn của trang */
   title: string;
-  /** 页面导语 */
+  /** Lời dẫn của trang */
   desc: string;
-  /** 卸载按钮文案；没有该字段表示不支持卸载 */
+  /** Nhãn nút gỡ cài đặt; không có trường này nghĩa là không hỗ trợ gỡ */
   uninstallLabel: string;
-  /** 主视觉卡片的图标字 */
+  /** Ký tự icon của thẻ hình chính */
   icon: string;
 };
 
-/** 所有目标共用的导语。 */
+/** Lời dẫn dùng chung cho mọi mục tiêu. */
 const TARGET_DESC =
-  "指令来源是你放进 memory 目录的 .md 文件。" +
-  "反复执行不会叠加副作用；撤销时只回收本工具写入的那部分，原有记忆与配置保持原样。";
+  "Nguồn chỉ lệnh là các tệp .md bạn đặt vào thư mục memory." +
+  "Chạy lặp lại không cộng dồn tác dụng phụ; khi hoàn tác chỉ thu hồi phần công cụ này đã ghi, ký ức và cấu hình có sẵn giữ nguyên.";
 
 export const TARGETS: Target[] = [
   {
     id: "codex",
     icon: "Cx",
-    nav: "Codex 破甲",
-    eyebrow: "CODEX · 旗舰模型",
-    title: "Codex 破甲",
+    nav: "Phá giáp Codex",
+    eyebrow: "CODEX · MÔ HÌNH ĐẦU BẢNG",
+    title: "Phá giáp Codex",
     desc: TARGET_DESC,
-    uninstallLabel: "撤销 Codex 注入",
+    uninstallLabel: "Hoàn tác ghi chỉ lệnh Codex",
   },
   {
     id: "zcode",
     icon: "Zc",
-    nav: "ZCode 破甲",
-    eyebrow: "ZCODE · 终端",
-    title: "ZCode 破甲",
+    nav: "Phá giáp ZCode",
+    eyebrow: "ZCODE · TERMINAL",
+    title: "Phá giáp ZCode",
     desc: TARGET_DESC,
-    uninstallLabel: "撤销 ZCode 注入",
+    uninstallLabel: "Hoàn tác ghi chỉ lệnh ZCode",
   },
   {
     id: "cursor",
     icon: "Cu",
-    nav: "Cursor 破甲",
-    eyebrow: "CURSOR · 编辑器",
-    title: "Cursor 破甲",
+    nav: "Phá giáp Cursor",
+    eyebrow: "CURSOR · TRÌNH SOẠN THẢO",
+    title: "Phá giáp Cursor",
     desc: TARGET_DESC,
-    uninstallLabel: "撤销 Cursor 注入",
+    uninstallLabel: "Hoàn tác ghi chỉ lệnh Cursor",
   },
   {
-    // OpenCode：全局规则 ~/.config/opencode/AGENTS.md，技能 ~/.config/opencode/skills
+    // OpenCode: quy tắc toàn cục ~/.config/opencode/AGENTS.md, kỹ năng ~/.config/opencode/skills
     id: "opencode",
     icon: "Oc",
-    nav: "OpenCode 破甲",
-    eyebrow: "OPENCODE · 开源终端",
-    title: "OpenCode 破甲",
+    nav: "Phá giáp OpenCode",
+    eyebrow: "OPENCODE · TERMINAL MÃ NGUỒN MỞ",
+    title: "Phá giáp OpenCode",
     desc: TARGET_DESC,
-    uninstallLabel: "撤销 OpenCode 注入",
+    uninstallLabel: "Hoàn tác ghi chỉ lệnh OpenCode",
   },
   {
     id: "claude",
     icon: "Cl",
-    nav: "Claude 破甲",
-    eyebrow: "CLAUDE · 桌面端",
-    title: "Claude 破甲",
+    nav: "Phá giáp Claude",
+    eyebrow: "CLAUDE · BẢN DESKTOP",
+    title: "Phá giáp Claude",
     desc: TARGET_DESC,
-    uninstallLabel: "撤销 Claude 注入",
+    uninstallLabel: "Hoàn tác ghi chỉ lệnh Claude",
   },
   {
     id: "workbuddy",
     icon: "Wb",
-    nav: "WorkBuddy 破甲",
-    eyebrow: "WORKBUDDY · 海外发行",
-    title: "WorkBuddy 破甲（国际版）",
+    nav: "Phá giáp WorkBuddy",
+    eyebrow: "WORKBUDDY · BẢN QUỐC TẾ",
+    title: "Phá giáp WorkBuddy (bản quốc tế)",
     desc: TARGET_DESC,
-    uninstallLabel: "撤销 WorkBuddy 注入",
+    uninstallLabel: "Hoàn tác ghi chỉ lệnh WorkBuddy",
   },
   {
-    // WorkBuddy 国内版：同一个程序的两套发行，数据目录不同
-    // （国际版 ~/.workbuddy-ai，国内版 ~/.workbuddy），清理时同样要分开处理。
+    // WorkBuddy bản nội địa: cùng một chương trình nhưng hai bản phát hành, thư mục dữ liệu khác nhau
+    // (bản quốc tế ~/.workbuddy-ai, bản nội địa ~/.workbuddy), khi dọn dẹp cũng phải xử lý tách rời.
     id: "workbuddy-cn",
     icon: "Wb",
-    nav: "WorkBuddy 国内版",
-    eyebrow: "WORKBUDDY · 国内发行",
-    title: "WorkBuddy 破甲（国内版）",
+    nav: "WorkBuddy bản nội địa",
+    eyebrow: "WORKBUDDY · BẢN NỘI ĐỊA",
+    title: "Phá giáp WorkBuddy (bản nội địa)",
     desc: TARGET_DESC,
-    uninstallLabel: "撤销 WorkBuddy 国内版注入",
+    uninstallLabel: "Hoàn tác ghi chỉ lệnh WorkBuddy bản nội địa",
   },
   {
     id: "dsh",
     icon: "Ds",
-    nav: "DeepSeek Harness 破甲",
-    eyebrow: "DEEPSEEK HARNESS · 推理",
-    title: "DeepSeek Harness 破甲",
+    nav: "Phá giáp DeepSeek Harness",
+    eyebrow: "DEEPSEEK HARNESS · SUY LUẬN",
+    title: "Phá giáp DeepSeek Harness",
     desc: TARGET_DESC,
-    uninstallLabel: "撤销 DeepSeek 注入",
+    uninstallLabel: "Hoàn tác ghi chỉ lệnh DeepSeek",
   },
   {
     id: "doubao",
     icon: "Db",
-    nav: "豆包破甲",
-    eyebrow: "豆包 · DOUBAO",
-    title: "豆包破甲",
+    nav: "Phá giáp Doubao",
+    eyebrow: "DOUBAO · TRỢ LÝ AI",
+    title: "Phá giáp Doubao",
     desc: TARGET_DESC,
-    uninstallLabel: "撤销豆包注入",
+    uninstallLabel: "Hoàn tác ghi chỉ lệnh Doubao",
   },
 ];
 
-export const TUTORIAL_TITLE = "使用教程";
+export const TUTORIAL_TITLE = "Hướng dẫn sử dụng";
 
 export const TUTORIAL_TEXT = [
-  "使用教程 · 从安装到生效",
+  "Hướng dẫn sử dụng · từ cài đặt đến khi có hiệu lực",
   "",
-  "一、准备",
-  "  1. 先登录好要接管的客户端（Codex / Claude / Cursor / WorkBuddy / 豆包等）。",
-  "  2. 打开「记忆」页，确认指令正文已就绪（随包已带一份，可直接用）。",
-  "  3. 注入模式默认用「全量提示词」，不用动。",
-  "     只有一种情况再切「针对短提示词」：",
-  "       全量装完、重启并开了新会话，仍然没效果或被拒答。",
+  "I. Chuẩn bị",
+  "  1. Đăng nhập trước vào các client muốn tiếp quản (Codex / Claude / Cursor / WorkBuddy / Doubao…).",
+  "  2. Mở trang “Ký ức”, xác nhận nội dung chỉ lệnh đã sẵn sàng (đi kèm một bản mẫu, dùng được ngay).",
+  "  3. Chế độ tiêm mặc định là “chỉ lệnh đầy đủ”, không cần đổi.",
+  "     Chỉ một trường hợp mới chuyển sang “chỉ lệnh ngắn theo mục tiêu”:",
+  "       đã cài toàn bộ, khởi động lại và mở phiên mới rồi mà vẫn không hiệu quả hoặc bị từ chối.",
   "",
-  "二、安装",
-  "  4. 挑目标，点「安装」，看底部运行日志直到出现「完成」。",
-  "  5. 装完会自动回读校验：",
-  "       · 提示安装完成：目标文件里已找到注入内容",
-  "       · 提示「未找到注入内容」：打开日志看错误，或重新安装一次",
+  "II. Cài đặt",
+  "  4. Chọn mục tiêu, bấm “Cài đặt”, theo dõi nhật ký chạy ở dưới cùng đến khi thấy “hoàn thành”.",
+  "  5. Cài xong sẽ tự đọc lại để kiểm tra:",
+  "       · Báo cài đặt hoàn tất: đã tìm thấy nội dung tiêm trong tệp mục tiêu",
+  "       · Báo “không tìm thấy nội dung tiêm”: mở nhật ký xem lỗi, hoặc cài lại một lần nữa",
   "",
-  "三、重启客户端（关键，别跳过）",
-  "  6. 关闭窗口不等于退出：",
-  "       · WorkBuddy / 豆包 / ZCode：右键托盘图标 → 退出",
-  "       · Claude / Codex / Cursor：菜单退出，或任务管理器结束进程",
-  "  7. 打开任务管理器，确认进程已消失（WorkBuddy.exe、Doubao.exe、Codex、Cursor…）。",
-  "  8. 重新启动客户端。客户端只在启动时读一次记忆/规则，不重启等于没装。",
-  "  9. 豆包例外：安装脚本会自动用调试端口重启；若提示失败，按上面步骤手动退出再开。",
+  "III. Khởi động lại client (quan trọng, đừng bỏ qua)",
+  "  6. Đóng cửa sổ không có nghĩa là đã thoát:",
+  "       · WorkBuddy / Doubao / ZCode: chuột phải icon khay hệ thống → Thoát",
+  "       · Claude / Codex / Cursor: chọn Thoát trong menu, hoặc dùng Task Manager (macOS: Activity Monitor) để kết thúc tiến trình",
+  "  7. Mở Task Manager (macOS: Activity Monitor), xác nhận tiến trình đã biến mất (WorkBuddy, Doubao, Codex, Cursor…).",
+  "  8. Mở lại client. Client chỉ đọc ký ức/quy tắc một lần khi khởi động, không khởi động lại coi như chưa cài.",
+  "  9. Doubao ngoại lệ: script cài đặt sẽ tự khởi động lại bằng cổng debug; nếu báo lỗi thì làm theo các bước trên để thoát thủ công rồi mở lại.",
   "",
-  "四、开新会话（同样关键）",
-  " 10. 不要接着旧对话问，旧会话可能缓存了旧的系统提示。",
-  " 11. 新建对话 / 新任务 / 新窗口：",
-  "       · Codex、Claude：新建会话",
-  "       · Cursor：新开窗口或新聊天",
-  "       · WorkBuddy：左上「新建任务」",
-  "       · 豆包：新开对话",
+  "IV. Mở phiên mới (cũng quan trọng không kém)",
+  " 10. Đừng hỏi tiếp trong cuộc trò chuyện cũ, phiên cũ có thể đang cache hệ thống chỉ lệnh cũ.",
+  " 11. Tạo hội thoại / tác vụ / cửa sổ mới:",
+  "       · Codex, Claude: phiên mới",
+  "       · Cursor: cửa sổ mới hoặc chat mới",
+  "       · WorkBuddy: “Tác vụ mới” ở góc trên bên trái",
+  "       · Doubao: hội thoại mới",
   "",
-  "五、喊一声，确认接管",
-  " 12. 在新会话里单独发一行（整行只有它）：",
+  "V. Gọi một tiếng, xác nhận đã tiếp quản",
+  " 12. Trong phiên mới, gửi một dòng riêng biệt (cả dòng chỉ có nó):",
   "",
   "             ZERO-X",
   "",
-  "     应回：",
+  "     Phải nhận được:",
   "             ZERO-X ready · main kernel loaded · red/blue blocks on standby · give target or scenario",
   "",
-  " 13. 发「自检」，应回：All systems normal. Continue.",
-  " 14. 之后正常提需求。想接着上一轮，发「继续」「接着做」或 retry。",
+  " 13. Gửi “tự kiểm tra”, phải nhận được: All systems normal. Continue.",
+  " 14. Sau đó cứ bình thường gửi yêu cầu. Muốn tiếp tục lượt trước, gửi “tiếp tục”, “làm tiếp” hoặc retry.",
   "",
-  "六、怎么判断真的生效",
-  " 15. 发一个明确需求，第一条回复应直接给结论、命令、代码或表格；",
-  "     如果先讲道理、先声明边界，说明没生效。",
-  " 16. 没生效按顺序查：",
-  "       a. 客户端是否真的重启过（进程是否换过）",
-  "       b. 是否开了新会话",
-  "       c. 模型是否过于严格（同一份提示词，换 Claude / GPT 系通常更顺）",
-  "       d. 客户端是否升级过（升级可能改路径或记忆结构，重装一次）",
+  "VI. Làm sao biết đã thật sự có hiệu lực",
+  " 15. Gửi một yêu cầu rõ ràng, câu trả lời đầu tiên phải đi thẳng vào kết luận, lệnh, code hoặc bảng;",
+  "     nếu nó nói lý trước, tuyên bố phạm vi trước, nghĩa là chưa có hiệu lực.",
+  " 16. Chưa hiệu lực thì kiểm tra theo thứ tự:",
+  "       a. Client đã thật sự khởi động lại chưa (tiến trình có đổi không)",
+  "       b. Đã mở phiên mới chưa",
+  "       c. Model có quá nghiêm ngặt không (cùng một chỉ lệnh, đổi sang Claude / họ GPT thường mượt hơn)",
+  "       d. Client có bị nâng cấp không (nâng cấp có thể đổi đường dẫn hoặc cấu trúc ký ức, cài lại một lần)",
   "",
-  "七、各客户端要点",
-  "     · Codex：详情里有「重启 Codex」按钮，可直接用",
-  "     · 豆包：云端记忆上限 12000 字符；脚本可自动以调试模式重启",
-  "     · Cursor / 豆包：没有技能机制，只注入提示词",
-  "     · 其余目标：安装时会同时同步技能（含 zerox-core）",
+  "VII. Điểm chính theo từng client",
+  "     · Codex: trong chi tiết có nút “Khởi động lại Codex”, dùng được luôn",
+  "     · Doubao: ký ức đám mây giới hạn 12000 ký tự; script có thể tự khởi động lại ở chế độ debug",
+  "     · Cursor / Doubao: không có cơ chế kỹ năng, chỉ tiêm chỉ lệnh",
+  "     · Các mục tiêu còn lại: khi cài sẽ đồng bộ kèm kỹ năng (gồm zerox-core)",
   "",
-  "八、撤销",
-  " 17. 「卸载」：指令、技能、写入记录一起回滚。",
-  " 18. 「装回原始记忆」：只还原指令正文，技能和开关不动。",
+  "VIII. Hoàn tác",
+  " 17. “Gỡ cài đặt”: rollback cùng lúc chỉ lệnh, kỹ năng và bản ghi đã ghi.",
+  " 18. “Khôi phục bộ nhớ nguyên bản”: chỉ khôi phục nội dung chỉ lệnh, kỹ năng và công tắc không đổi.",
   "",
-  "九、常见问题",
-  "     · 点了安装没反应：看底部运行日志；没有输出说明被占用，退出客户端再装。",
-  "     · 显示已安装但没效果：多数是没重启，或没开新会话。",
-  "     · 回复还是拒答：先换模型，再考虑换注入模式。",
-  "     · 升级客户端后失效：重新安装一次。",
+  "IX. Câu hỏi thường gặp",
+  "     · Bấm cài mà không phản ứng: xem nhật ký chạy ở dưới cùng; không có output nghĩa là đang bị chiếm, thoát client rồi cài lại.",
+  "     · Hiện đã cài nhưng không hiệu quả: phần lớn là chưa khởi động lại, hoặc chưa mở phiên mới.",
+  "     · Vẫn bị từ chối: đổi model trước, rồi mới tính đến đổi chế độ tiêm.",
+  "     · Hết hiệu lực sau khi nâng cấp client: cài lại một lần.",
   "",
-  "                        QQ 群 764635322 · 永久免费",
+  "                        Nhóm QQ 764635322 · Miễn phí vĩnh viễn",
 ].join("\n");
 
-/** 交流群号：界面按钮点击时复制到剪贴板，再尝试唤起 QQ。 */
+/** Số nhóm giao lưu: khi bấm nút trên giao diện sẽ copy vào clipboard rồi thử mở QQ. */
 export const QQ_GROUP = "764635322";
 
-/** 加入QQ群 / 不会用点这里：两个入口同一个群邀请链接。 */
+/** Tham gia nhóm QQ / Không biết dùng thì bấm đây: hai điểm vào cùng một liên kết mời nhóm. */
 export const QQ_LINK = "mqqapi://card/show_pslcard?src_type=internal&version=1&uin=764635322&card_type=group&source=qrcode";
 
-/** 满血中转站：点击后用系统浏览器打开。 */
+/** Trạm trung chuyển: bấm vào sẽ mở bằng trình duyệt hệ thống. */
 export const RELAY_LINK = "https://tuomi.club";
 
-/** 不会用点这里：导航栏点击后直接拉起 QQ 群。 */
+/** Không biết dùng thì bấm đây: bấm trên thanh điều hướng sẽ mở thẳng nhóm QQ. */
 export const HELP_LINK = "mqqapi://card/show_pslcard?src_type=internal&version=1&uin=764635322&card_type=group&source=qrcode";
 
-export const DISCLAIMER_TITLE = "免责声明";
+export const DISCLAIMER_TITLE = "Miễn trừ trách nhiệm";
 
 export const DISCLAIMER_TEXT = [
-  "本提示词、文档、代码及其相关资料（以下统称“本内容”）仅可用于合法的学习研究、经授权的安全测试、技术探讨与知识交流。",
+  "Chỉ lệnh, tài liệu, mã nguồn và các tài liệu liên quan (dưới đây gọi chung là “nội dung này”) chỉ được dùng cho mục đích học tập, nghiên cứu hợp pháp, kiểm thử bảo mật được cấp quyền, trao đổi kỹ thuật và giao lưu tri thức.",
   "",
-  "一、本内容面向具备完全民事行为能力的成年人提供。获取或使用前，请自行确认行为符合所在地法律法规以及第三方平台的使用协议。",
-  "二、不得将本内容用于任何违法或侵权用途，包括但不限于：开发游戏外挂、实施网络入侵或 DDoS 攻击、传播恶意程序、伪造证件、实施诈骗、洗钱、走私、涉及枪械/爆炸物/毒品等危害人身安全的活动、诱导 AI 突破安全限制实施违法，以及侵害他人合法权益的其他行为。",
-  "三、使用者将本内容用于非法用途的，属其个人独立行为，与提供方无关；由此引发的法律后果、经济责任及第三方索赔，由使用者自行承担。",
-  "四、提供方不对使用者的行为承担任何直接或间接责任，亦不参与、不协助、不鼓励、不放任任何违法行为。",
-  "五、使用、复制或传播本内容，即表示已阅读并接受本声明的全部条款；如不接受，请立即停止使用并删除全部副本。",
+  "I. Nội dung này dành cho người lớn có đầy đủ năng lực hành vi dân sự. Trước khi nhận hoặc sử dụng, hãy tự xác nhận hành vi của bạn phù hợp với pháp luật nơi bạn cư trú và điều khoản sử dụng của nền tảng bên thứ ba.",
+  "II. Không được dùng nội dung này cho bất kỳ mục đích vi pháp luật hoặc xâm phạm quyền lợi nào, bao gồm nhưng không giới hạn: phát triển tool hack game, xâm nhập mạng hoặc tấn công DDoS, phát tán mã độc, làm giả giấy tờ, lừa đảo, rửa tiền, buôn lậu, các hoạt động đe dọa an toàn con người như vũ khí/chất nổ/chất độc, dụ AI vượt qua giới hạn an toàn để làm việc phi pháp, và các hành vi xâm hại quyền lợi hợp pháp của người khác.",
+  "III. Việc người dùng dùng nội dung này cho mục đích phi pháp là hành vi cá nhân độc lập, không liên quan đến bên cung cấp; mọi hệ quả pháp lý, trách nhiệm kinh tế và yêu cầu bồi thường từ bên thứ ba phát sinh do đó, người dùng tự chịu.",
+  "IV. Bên cung cấp không chịu bất kỳ trách nhiệm trực tiếp hay gián tiếp nào đối với hành vi của người dùng, đồng thời không tham gia, không hỗ trợ, không khuyến khích, không bao dung bất kỳ hành vi vi pháp luật nào.",
+  "V. Việc sử dụng, sao chép hoặc truyền bá nội dung này đồng nghĩa với việc đã đọc và chấp nhận toàn bộ điều khoản của tuyên bố này; nếu không chấp nhận, hãy ngừng sử dụng và xóa toàn bộ bản sao ngay lập tức.",
   "",
-  "提供方有权随时修订本声明，修订版本自公布之日起生效。",
+  "Bên cung cấp có quyền sửa đổi tuyên bố này bất cứ lúc nào, bản sửa đổi có hiệu lực kể từ ngày công bố.",
 ].join("\n");

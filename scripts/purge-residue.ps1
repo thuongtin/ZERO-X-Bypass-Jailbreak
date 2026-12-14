@@ -1,20 +1,20 @@
 ﻿# =============================================================================
-#  ZERO-X破甲 - 历史残留一键清理
+#  ZERO-X ArmorBreak - Dọn residue lịch sử một nút
 #
-#  给「已经踩过旧版卸载 bug」的机器用：旧版卸载器不删 userData、不删
-#  %LOCALAPPDATA%\<name>-updater，还会在卸载后留下一个空的安装目录；多次改名
-#  换目录构建还会留下指向失效路径的僵尸卸载项（控制面板里点不动的那个）。
+#  Dùng cho máy "đã vấp bug gỡ của bản cũ": bộ gỡ bản cũ không xóa userData, không xóa
+#  %LOCALAPPDATA%\<name>-updater, còn để lại một thư mục cài rỗng sau khi gỡ; build đổi tên/đổi thư mục nhiều lần
+#  còn để lại mục gỡ zombie trỏ vào đường đã chết (cái bấm không chạy trong Control Panel).
 #
-#  安全策略：
-#    * 默认只做 dry-run，只打印不删除；确认无误后加 -Apply 才真删。
-#    * 名称匹配是「精确匹配」而不是「包含」：磁盘上叫
-#      「gpt5.6-...-gemini破甲越狱」这类只是碰巧含「破甲」二字的目录不会被误删。
-#    * 正在使用的安装（卸载器文件仍然存在的）一律保留，只报告；要连它一起清，
-#      加 -Force。
-#    * 绝不触碰 ~/.codex 下的其它内容（那是 Codex CLI 本体）。只清本工具自己
-#      写的 fj_desktop_state.json / fj_settings.json。
+#  Chiến lược an toàn:
+#    * Mặc định chỉ dry-run, chỉ in không xóa; xác nhận ổn rồi thêm -Apply mới xóa thật.
+#    * Khớp tên là "khớp chính xác" chứ không "chứa": trên đĩa tên kiểu
+#      "gpt5.6-...-gemini破甲越狱" chỉ tình cờ chứa chữ "破甲" sẽ không bị xóa nhầm.
+#    * Cài đang dùng (file bộ gỡ còn tồn tại) giữ hết, chỉ báo cáo; muốn dọn luôn nó thì
+#      thêm -Force.
+#    * Tuyệt đối không chạm nội dung khác dưới ~/.codex (đó là thân Codex CLI). Chỉ dọn
+#      fj_desktop_state.json / fj_settings.json do chính công cụ này viết.
 #
-#  用法：
+#  Cách dùng:
 #    powershell -NoProfile -ExecutionPolicy Bypass -File scripts\purge-residue.ps1
 #    powershell -NoProfile -ExecutionPolicy Bypass -File scripts\purge-residue.ps1 -Apply
 # =============================================================================
@@ -28,25 +28,25 @@ param(
 $ErrorActionPreference = 'SilentlyContinue'
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 
-# 只认这几个名字，别用「包含ZERO-X/破甲」这种宽松规则去扫用户磁盘。
-#   zerox-free / -pro / -desktop  <- 打包后 package.json 的 name（Electron 的 userData 目录名）
-#   ZERO-X破甲 / ZERO-X破甲 Pro     <- productName（安装目录名、快捷方式名）
+# Chỉ nhận mấy tên này, đừng dùng quy tắc lỏng lẻo "chứa ZERO-X/破甲" để quét đĩa người dùng.
+#   zerox-free / -pro / -desktop  <- name trong package.json sau đóng gói (tên thư mục userData của Electron)
+#   ZERO-X破甲 / ZERO-X破甲 Pro     <- productName (tên thư mục cài, tên shortcut)
 $exactNames = @(
   'zerox-free', 'zerox-pro', 'zerox-desktop',
   'zerox-free-updater', 'zerox-pro-updater', 'zerox-desktop-updater',
   'ZERO-X破甲', 'ZERO-X破甲 Pro',
   'ZERO-X破甲-updater', 'ZERO-X破甲 Pro-updater'
 )
-# 精确匹配：整名相等，或「产品名 + .lnk」
+# Khớp chính xác: bằng cả tên, hoặc "tên sản phẩm + .lnk"
 function Test-Ours([string]$name) {
   if ($exactNames -contains $name) { return $true }
   if ($name -like '*.lnk' -and ($exactNames -contains $name.Substring(0, $name.Length - 4))) { return $true }
   return $false
 }
-# 注册表里的 DisplayName 用宽松一点的锚定式匹配（历史版本可能带后缀）
+# DisplayName trong registry dùng khớp có neo lỏng hơn (bản cũ có thể mang đuôi)
 $displayPattern = '^(ZERO-X破甲|zerox-(free|pro|desktop))(\s.*)?$'
 
-$mode = if ($Apply) { 'APPLY（真删）' } else { 'DRY-RUN（只看不删，加 -Apply 执行）' }
+$mode = if ($Apply) { 'APPLY (xóa thật)' } else { 'DRY-RUN (chỉ xem không xóa, thêm -Apply để chạy)' }
 $doomed = New-Object System.Collections.Generic.List[object]
 $kept = New-Object System.Collections.Generic.List[string]
 
@@ -55,8 +55,8 @@ function Plan([string]$kind, [string]$path, [string]$note) {
 }
 function Keep([string]$what) { $script:kept.Add($what) }
 
-# Codex 配置目录的全部候选位置。不能只认 ~/.codex：用户可能把 CODEX_HOME 指到别的盘，
-# 也可能迁移过数据目录（旧位置还留着状态文件）。清理要把候选位置都过一遍。
+# Tất cả vị trí ứng viên của thư mục cấu hình Codex. Không được chỉ nhận ~/.codex: người dùng có thể trỏ CODEX_HOME sang ổ khác,
+# cũng có thể từng di chuyển thư mục dữ liệu (vị trí cũ còn sót file trạng thái). Dọn phải duyệt hết vị trí ứng viên.
 function Get-CodexHomes {
   $list = New-Object System.Collections.Generic.List[string]
   if ($env:CODEX_HOME) { $list.Add($env:CODEX_HOME) }
@@ -71,9 +71,9 @@ function Get-CodexHomes {
   return ($list | Select-Object -Unique)
 }
 
-Write-Host ("=== ZERO-X破甲 残留清理 [{0}] ===" -f $mode) -ForegroundColor Cyan
+Write-Host ("=== ZERO-X ArmorBreak dọn residue [{0}] ===" -f $mode) -ForegroundColor Cyan
 
-# --- 1. 卸载项：分出「活的」和「僵尸的」 --------------------------------------
+# --- 1. Mục gỡ: tách "còn sống" và "zombie" ------------------------------------
 $liveNames = New-Object System.Collections.Generic.HashSet[string]
 $uninstallRoots = @(
   'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall',
@@ -91,26 +91,26 @@ foreach ($root in $uninstallRoots) {
 
     if ($target -and (Test-Path -LiteralPath $target)) {
       foreach ($n in $exactNames) { if ($target -like "*$n*") { [void]$liveNames.Add($n) } }
-      Keep ("在用安装：{0} -> {1}" -f $p.DisplayName, $target)
-      if ($Force) { Plan '卸载项(在用, -Force)' $key.PSPath ("{0} | {1}" -f $p.DisplayName, $target) }
+    Keep ("Cài đang dùng: {0} -> {1}" -f $p.DisplayName, $target)
+      if ($Force) { Plan 'Mục gỡ (đang dùng, -Force)' $key.PSPath ("{0} | {1}" -f $p.DisplayName, $target) }
     } else {
-      Plan '僵尸卸载项' $key.PSPath ("{0} | 指向不存在的 {1}" -f $p.DisplayName, $target)
+      Plan 'Mục gỡ zombie' $key.PSPath ("{0} | trỏ vào {1} không tồn tại" -f $p.DisplayName, $target)
     }
   }
 }
 
-# --- 2. 数据目录 --------------------------------------------------------------
+# --- 2. Thư mục dữ liệu ---------------------------------------------------------
 foreach ($root in @($env:APPDATA, $env:LOCALAPPDATA, (Join-Path $env:LOCALAPPDATA 'Programs'))) {
   if (-not (Test-Path -LiteralPath $root)) { continue }
   foreach ($d in (Get-ChildItem -LiteralPath $root -Directory | Where-Object { Test-Ours $_.Name })) {
     $isLive = $false
     foreach ($v in $liveNames) { if ($d.Name -like "*$v*") { $isLive = $true } }
-    if ($isLive -and -not $Force) { Keep ("在用安装的数据目录：{0}" -f $d.FullName); continue }
-    Plan '数据目录' $d.FullName ''
+  if ($isLive -and -not $Force) { Keep ("Thư mục dữ liệu của cài đang dùng: {0}" -f $d.FullName); continue }
+    Plan 'Thư mục dữ liệu' $d.FullName ''
   }
 }
 
-# --- 3. 快捷方式（只删指向已失效目标的） --------------------------------------
+# --- 3. Shortcut (chỉ xóa cái trỏ vào đích đã chết) -----------------------------
 $lnkRoots = @(
   (Join-Path $env:USERPROFILE 'Desktop'),
   (Join-Path $env:PUBLIC 'Desktop'),
@@ -125,74 +125,74 @@ foreach ($r in $lnkRoots) {
       $t = $sh.CreateShortcut($f.FullName).TargetPath
       if ($t -and (Test-Path -LiteralPath $t)) { $targetAlive = $true }
     } catch {}
-    if ($targetAlive -and -not $Force) { Keep ("在用快捷方式：{0}" -f $f.FullName); continue }
-    Plan '快捷方式' $f.FullName ''
+  if ($targetAlive -and -not $Force) { Keep ("Shortcut đang dùng: {0}" -f $f.FullName); continue }
+    Plan 'Shortcut' $f.FullName ''
   }
 }
 
-# --- 4. 注册表杂项 ------------------------------------------------------------
+# --- 4. Tạp mục registry --------------------------------------------------------
 foreach ($k in @('HKCU:\Software\Classes\AppUserModelId', 'HKCU:\Software\Classes')) {
   foreach ($s in (Get-ChildItem $k | Where-Object { $_.PSChildName -match '^com\.zerox\.' })) {
-    Plan '注册表键' $s.Name ''
+  Plan 'Khóa registry' $s.Name ''
   }
 }
 foreach ($k in @(
     'HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\ZERO-X破甲.exe',
     'HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\ZERO-X破甲 Pro.exe',
     'HKLM:\Software\Microsoft\Windows\CurrentVersion\App Paths\ZERO-X破甲.exe')) {
-  if (Test-Path $k) { Plan '注册表键' $k '' }
+  if (Test-Path $k) { Plan 'Khóa registry' $k '' }
 }
-# electron-builder 的安装键 HKCU\Software\<GUID>：靠 ShortcutName 认领，不靠 GUID 常量
+# Khóa cài của electron-builder HKCU\Software\<GUID>: nhận bằng ShortcutName, không bằng hằng GUID
 foreach ($s in (Get-ChildItem 'HKCU:\Software' | Where-Object { $_.PSChildName -match '^[0-9a-fA-F-]{36}$' })) {
   $sn = (Get-ItemProperty $s.PSPath).ShortcutName
   if ($sn -and $sn -match $displayPattern) {
     $loc = (Get-ItemProperty $s.PSPath).InstallLocation
     $alive = $loc -and (Test-Path -LiteralPath $loc)
-    if ($alive -and -not $Force) { Keep ("在用安装键：{0} -> {1}" -f $s.Name, $loc); continue }
-    Plan '安装键' $s.Name ("ShortcutName={0} InstallLocation={1}" -f $sn, $loc)
+  if ($alive -and -not $Force) { Keep ("Khóa cài đang dùng: {0} -> {1}" -f $s.Name, $loc); continue }
+    Plan 'Khóa cài' $s.Name ("ShortcutName={0} InstallLocation={1}" -f $sn, $loc)
   }
 }
 
-# --- 5. 工具自身状态文件 ------------------------------------------------------
+# --- 5. File trạng thái của chính công cụ --------------------------------------
 if (-not $KeepCodexState) {
-  # Codex 的数据目录可能在别的盘（CODEX_HOME 或迁移过），候选位置都过一遍
+  # Thư mục dữ liệu Codex có thể ở ổ khác (CODEX_HOME hoặc từng di chuyển), duyệt hết vị trí ứng viên
   foreach ($codexHome in Get-CodexHomes) {
     foreach ($f in @('fj_desktop_state.json', 'fj_settings.json')) {
       $p = Join-Path $codexHome $f
-      if (Test-Path -LiteralPath $p) { Plan '状态文件' $p '仅此两文件属于本工具，该目录其余内容不动' }
+    if (Test-Path -LiteralPath $p) { Plan 'File trạng thái' $p 'Chỉ hai file này thuộc công cụ này, nội dung còn lại của thư mục không đụng' }
     }
   }
 }
 
-# --- 报告 ---------------------------------------------------------------------
+# --- Báo cáo -------------------------------------------------------------------
 Write-Host ''
 if ($kept.Count) {
-  Write-Host '--- 保留（在用安装相关，未列入清理） ---' -ForegroundColor Yellow
+  Write-Host '--- Giữ lại (liên quan cài đang dùng, không liệt kê dọn) ---' -ForegroundColor Yellow
   $kept | ForEach-Object { Write-Host ("  " + $_) }
-  Write-Host '  （要连这些一起清，加 -Force；正常做法是对着它的卸载器走一遍卸载）'
+  Write-Host '  (Muốn dọn luôn mấy cái này thì thêm -Force; cách thường là chạy gỡ qua bộ gỡ của nó)'
   Write-Host ''
 }
 if (-not $doomed.Count) {
-  Write-Host '没有需要清理的残留。' -ForegroundColor Green
+  Write-Host 'Không có residue cần dọn.' -ForegroundColor Green
   exit 0
 }
 
-Write-Host ("--- 待清理 {0} 项 ---" -f $doomed.Count) -ForegroundColor Cyan
+Write-Host ("--- Cần dọn {0} mục ---" -f $doomed.Count) -ForegroundColor Cyan
 foreach ($d in $doomed) { Write-Host ("  [{0}] {1} {2}" -f $d.Kind, $d.Path, $d.Note) }
 
 if (-not $Apply) {
   Write-Host ''
-  Write-Host 'DRY-RUN 结束，未改动任何东西。确认后加 -Apply 执行。' -ForegroundColor Yellow
+  Write-Host 'DRY-RUN kết thúc, chưa đổi gì. Xác nhận rồi thêm -Apply để chạy.' -ForegroundColor Yellow
   exit 0
 }
 
 Write-Host ''
-Write-Host '--- 开始清理 ---' -ForegroundColor Cyan
+Write-Host '--- Bắt đầu dọn ---' -ForegroundColor Cyan
 $fail = 0
 foreach ($d in $doomed) {
   try {
     if ($d.Path -match 'Registry::|^HKEY_|^HKCU:|^HKLM:') {
-      # 统一成 HKCU:\ / HKLM:\ 形式：Remove-Item 认不了裸的 HKEY_CURRENT_USER\...
+    # Chuẩn hóa về dạng HKCU:\ / HKLM:\: Remove-Item không nhận HKEY_CURRENT_USER\... trần
       $psPath = $d.Path -replace '^Microsoft\.PowerShell\.Core\\Registry::', ''
       $psPath = $psPath -replace '^HKEY_CURRENT_USER\\', 'HKCU:\'
       $psPath = $psPath -replace '^HKEY_LOCAL_MACHINE\\', 'HKLM:\'
@@ -208,6 +208,6 @@ foreach ($d in $doomed) {
 }
 
 Write-Host ''
-Write-Host ("清理完成，失败 {0} 项。复查：scripts\verify-uninstall.ps1" -f $fail)
+Write-Host ("Dọn xong, thất bại {0} mục. Kiểm tra lại: scripts\verify-uninstall.ps1" -f $fail)
 if ($fail -gt 0) { exit 1 }
 exit 0

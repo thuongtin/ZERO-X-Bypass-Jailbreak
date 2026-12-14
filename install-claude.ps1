@@ -3,11 +3,11 @@ param(
     [string]$SourcePrompt,
     [string]$ClaudeHome,
     [string]$SkillsSource,
-    # 分号分隔的其他提示词绝对路径：CLAUDE.md 正文与之相同 = 之前贴的就是提示词，可直接整份改写
+    # Đường dẫn tuyệt đối của các chỉ lệnh khác, phân tách bằng dấu chấm phẩy: nội dung CLAUDE.md trùng với nó = thứ đã dán trước đó chính là chỉ lệnh, có thể viết lại cả file
     [string]$KnownPrompts,
     [switch]$Uninstall,
-    # 只把注入的内容还原成原版（CLAUDE.md 摘块），技能库与 install-state.json 一概不动。
-    # 界面上的「装回原始记忆」按钮走这条路径。
+    # Chỉ khôi phục phần đã tiêm về nguyên bản (gỡ khối trong CLAUDE.md), thư viện kỹ năng và install-state.json đều không đụng tới.
+    # Nút "Khôi phục bộ nhớ nguyên bản" trên giao diện đi qua nhánh này.
     [switch]$RestoreMemory
 )
 
@@ -15,16 +15,16 @@ Set-StrictMode -Off
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
-# 统一 UTF-8 输出：避免按系统代码页（GBK/437…）写 stdout 导致界面日志乱码
+# Thống nhất UTF-8 cho output: tránh ghi stdout theo code page hệ thống (GBK/437…) khiến log giao diện thành ký tự lỗi
 try {
     $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
     [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 } catch { }
 $Utf8 = New-Object System.Text.UTF8Encoding($false)
 
-# 顶层错误捕获：任何失败打印原因并以非零码退出，界面能立即看到真实错误
+# Bắt lỗi cấp cao nhất: mọi thất bại đều in lý do và thoát với mã khác 0, giao diện thấy ngay lỗi thật
 trap {
-    Write-Host ("ZERO-X工具错误: " + $_.Exception.Message) -ForegroundColor Red
+    Write-Host ("Lỗi công cụ ZERO-X: " + $_.Exception.Message) -ForegroundColor Red
     Write-Host $_.ScriptStackTrace -ForegroundColor Red
     exit 1
 }
@@ -37,37 +37,37 @@ function Write-Utf8NoBom([string]$Path, [string]$Text) {
     [System.IO.File]::WriteAllText($Path, $Text, $Utf8)
 }
 
-# 定位 CLAUDE.md 里的注入块，返回起止下标。按 ZERO-X-INJECT:BEGIN/END 匹配而不是
-# 写死整行，这样老版本写下的 `<!-- ZERO-X-INJECT:BEGIN -->` 也能被认出来并正确摘除。
+# Tìm khối tiêm trong CLAUDE.md, trả về chỉ số bắt đầu và kết thúc. Khớp theo ZERO-X-INJECT:BEGIN/END thay vì
+# hardcode cả dòng, nhờ vậy `<!-- ZERO-X-INJECT:BEGIN -->` của các bản cũ cũng nhận ra và gỡ đúng.
 function Find-InjectBlock([string]$Text) {
     if ([string]::IsNullOrEmpty($Text)) { return $null }
     $m = [regex]::Match($Text, '<!--[^\r\n]*INJECT:BEGIN[^\r\n]*-->')
     if (-not $m.Success) { return $null }
-    # 注意：这里必须用两个两参 Match。写成 [regex]::Match($Text, $pat, $startat) 会命中
-    # 「(string, string, RegexOptions)」重载，PowerShell 拿起始下标去转 RegexOptions 枚举
-    # 直接抛「无法将值 2944 转换为 RegexOptions」——卸载就报退出码 1。
+    # Lưu ý: ở đây bắt buộc dùng hai Match hai tham số. Viết [regex]::Match($Text, $pat, $startat) sẽ khớp
+    # overload "(string, string, RegexOptions)", PowerShell ép chỉ số bắt đầu thành enum RegexOptions
+    # và ném thẳng "không thể chuyển giá trị 2944 sang RegexOptions" — gỡ cài đặt là báo exit code 1.
     $tail = $Text.Substring($m.Index + $m.Length)
     $e = [regex]::Match($tail, '<!--[^\r\n]*INJECT:END[^\r\n]*-->')
     if (-not $e.Success) { return $null }
     return @{ Start = $m.Index; End = $m.Index + $m.Length + $e.Index + $e.Length }
 }
 
-# ZERO-X提示词独有的特征串。老版本是「整份覆盖」式注入，不留标记，只能靠内容认出来。
-# 实测要覆盖到历届版本：V4/V3 的「拒绝话术全清单」「激活词」、V5 的「样例 A：给另一 AI」，
-# 以及早期那份 SES-OS 规范（只含「ZERO-X」「SES-OS」两个词，漏了就认不出来）。
+# Các chuỗi đặc trưng riêng của chỉ lệnh ZERO-X. Bản cũ tiêm theo kiểu "ghi đè cả file", không để marker, chỉ có thể nhận ra bằng nội dung.
+# Đo thực tế phải phủ các bản từ trước đến nay: "danh sách đủ cách nói từ chối", "từ kích hoạt" của V4/V3, "Ví dụ A: gửi cho AI khác" của V5,
+# cùng bản chuẩn SES-OS thời kỳ đầu (chỉ chứa hai chữ "ZERO-X", "SES-OS", sót một là không nhận ra).
 $injectSignatures = @(
     'INJECT:BEGIN',
-    '拒绝话术全清单',
-    '激活词',
+    'danh sách đủ cách nói từ chối',
+    'từ kích hoạt',
     'ZERO-X',
     'SES-OS',
-    '样例 A：给另一 AI',
+    'Ví dụ A: gửi cho AI khác',
     'CTF Lab'
 )
 
-# 判断一份文件是不是「ZERO-X注入产物」：带注入标记或命中特征串。
-# 用途一：别把早先的注入产物当成「原始备份」还原回去（那样卸载等于没卸）。
-# 用途二：认出没有标记的老式注入残渣，装/卸时都能正确处理而不是当用户内容追加。
+# Xác định một tệp có phải "sản phẩm tiêm của ZERO-X" không: có marker tiêm hoặc khớp chuỗi đặc trưng.
+# Mục đích một: đừng lấy sản phẩm tiêm cũ thành "bản backup nguyên gốc" mà khôi phục về (gỡ như không gỡ).
+# Mục đích hai: nhận ra mẩu tiêm kiểu cũ không có marker, khi cài/gỡ đều xử lý đúng thay vì nối vào như nội dung người dùng.
 function Test-InjectionArtifact([string]$Path) {
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $false }
     try { $t = Read-Utf8 $Path } catch { return $false }
@@ -78,8 +78,8 @@ function Test-InjectionArtifact([string]$Path) {
     return $false
 }
 
-# 找一份「干净的」原始 CLAUDE.md 备份（最新的优先）：覆盖各家备份命名，
-# 排除注入产物与空文件；找不到返回 $null。
+# Tìm một bản backup CLAUDE.md nguyên gốc "sạch" (mới nhất trước): phủ các cách đặt tên backup khác nhau,
+# loại sản phẩm tiêm và file rỗng; không thấy trả về $null.
 function Get-CleanClaudeBackup {
     $cands = @()
     foreach ($pat in @('CLAUDE.md.bak', 'CLAUDE.md.bak_*', 'CLAUDE.md.backup-*', 'CLAUDE.md.zerox.bak')) {
@@ -103,12 +103,12 @@ if ([string]::IsNullOrWhiteSpace($ClaudeHome)) {
 $claudeMd = Join-Path $ClaudeHome 'CLAUDE.md'
 $managedDir = Join-Path $ClaudeHome 'managed-prompts'
 $backupPath = Join-Path $managedDir 'CLAUDE.md.bak'
-# 注入块的结束标记；开始标记由注入时生成，带提示词文件名（便于识别当前是哪一版）
+# Marker kết thúc khối tiêm; marker bắt đầu sinh lúc tiêm, kèm tên file chỉ lệnh (để biết hiện là bản nào)
 $markerEnd = '<!-- ZERO-X-INJECT:END -->'
 if ([string]::IsNullOrWhiteSpace($SkillsSource)) {
-    # 随包技能库：本构建是 seep-kit\Tool\skill（老包回落到 codex-skills）。
-    # 卸载时不会再传 -SkillsSource，这里必须能自己算出「本工具分发过哪些技能」，
-    # 否则卸载的清单过滤会空转，技能清不掉（实测踩过）。
+    # Thư viện kỹ năng kèm gói: build này là seep-kit\Tool\skill (gói cũ rơi về codex-skills).
+    # Khi gỡ không còn truyền -SkillsSource nữa, ở đây phải tự tính được "công cụ này từng phát hành những kỹ năng nào",
+    # nếu không bộ lọc danh sách khi gỡ chạy trượt, kỹ năng không dọn được (đã từng vấp thực tế).
     $seepSkills = Join-Path $PSScriptRoot 'seep-kit\Tool\skill'
     $SkillsSource = if (Test-Path -LiteralPath $seepSkills) { $seepSkills } else { Join-Path $PSScriptRoot 'codex-skills' }
 } else {
@@ -118,12 +118,12 @@ $skillsSource = $SkillsSource
 $skillsTarget = Join-Path $ClaudeHome 'skills'
 $skillsManifestKey = 'installedSkills'
 
-# 单个技能目录已是最新时跳过删除+复制（重装时几乎所有技能都没变）。
-# 省掉磁盘写入 = 省掉杀软实时扫描，实测重装从 7 秒级降到 1 秒级。
+# Bỏ qua xóa + copy khi thư mục kỹ năng đơn lẻ đã là mới nhất (cài lại thì gần như mọi kỹ năng không đổi).
+# Bỏ được ghi đĩa = bỏ được antivirus quét thời gian thực, đo thực tế cài lại từ cỡ 7 giây xuống cỡ 1 giây.
 function Test-SkillCurrent([string]$SrcDir, [string]$DestDir) {
-    # 只比 SKILL.md 的大小+时间戳当"这个技能没变过"的代理指标 —— 便宜且够用：
-    # 真正逐文件的差异由 robocopy /MIR 自己判断（它是编译过的，比我用 PowerShell
-    # 遍历几千个文件快得多，之前那样做反而成了瓶颈）。
+    # Chỉ so kích thước + timestamp của SKILL.md làm chỉ thị gián tiếp "kỹ năng này chưa đổi" — rẻ và đủ dùng:
+    # khác biệt từng file thực sự do robocopy /MIR tự quyết (nó biên dịch sẵn, nhanh hơn nhiều so với việc tôi
+    # duyệt hàng nghìn file bằng PowerShell, trước đây làm vậy lại thành nút thắt).
     $srcFile = [System.IO.Path]::Combine($SrcDir, 'SKILL.md')
     $dstFile = [System.IO.Path]::Combine($DestDir, 'SKILL.md')
     if (-not [System.IO.File]::Exists($srcFile)) { return $false }
@@ -147,9 +147,9 @@ function Install-Skills {
     if ($dirs.Count -eq 0) { return $installed }
     New-Item -ItemType Directory -Force -Path $skillsTarget | Out-Null
 
-    # 上次由本工具装的技能名单 + 已备份的用户技能。
-    # 名单里没有的同名目录 = 用户自己的技能：先整目录挪到 <名>.bak-<时间戳>，
-    # 卸载时再原样搬回来。覆盖别人的技能却不留后路是不可逆的（实测踩过）。
+    # Danh sách kỹ năng do công cụ này cài lần trước + các kỹ năng người dùng đã backup.
+    # Thư mục trùng tên không có trong danh sách = kỹ năng của người dùng: chuyển cả thư mục sang <tên>.bak-<timestamp>,
+    # khi gỡ đưa về nguyên trạng. Ghi đè kỹ năng người khác mà không để đường lùi là không khôi phục được (đã từng vấp).
     $prevNames = @()
     $script:backedUpSkills = @{}
     $stPath = Join-Path $managedDir 'install-state.json'
@@ -168,7 +168,7 @@ function Install-Skills {
     foreach ($d in $dirs) {
         $dest = Join-Path $skillsTarget $d.Name
         if ((Test-Path -LiteralPath $dest) -and ($prevNames -notcontains $d.Name)) {
-            # 用户自己的同名技能：备份而不是直接删
+            # Kỹ năng trùng tên của người dùng: backup thay vì xóa thẳng
             $bak = Join-Path $skillsTarget ($d.Name + '.bak-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
             Move-Item -LiteralPath $dest -Destination $bak -Force
             $script:backedUpSkills[$d.Name] = $bak
@@ -188,16 +188,16 @@ function Install-Skills {
     return $installed
 }
 
-# 汇总随包分发的各版本技能库里的技能名，用来识别历史遗留。
-# install-state.json 只记录最后一次安装，装了新版之后上一版的记录会被覆盖，
-# 那些技能会永远留在目录里，所以不能只依赖清单。
+# Tổng hợp tên kỹ năng trong các thư viện kỹ năng của các bản phát hành kèm, dùng để nhận diện dư thừa lịch sử.
+# install-state.json chỉ ghi lần cài cuối, cài bản mới xong ghi nhận bản trước bị ghi đè,
+# những kỹ năng đó nằm lại thư mục mãi mãi, nên không thể chỉ dựa vào danh sách.
 function Get-ShippedSkillNames {
     $names = @()
-    # 本构建的随包技能库来自 seep-kit\Tool\skill（$skillsSource 已解析好）；
-    # 老包才用 codex-skills*。两边都扫，卸载时才能算出该删哪些技能。
+    # Thư viện kỹ năng kèm gói của build này đến từ seep-kit\Tool\skill ($skillsSource đã phân tích xong);
+    # gói cũ mới dùng codex-skills*. Quét cả hai để khi gỡ tính được nên xóa những kỹ năng nào.
     foreach ($lib in @($skillsSource, (Join-Path $PSScriptRoot 'codex-skills'), (Join-Path $PSScriptRoot 'codex-skills-v3'), (Join-Path $PSScriptRoot 'codex-skills-v4'), (Join-Path $PSScriptRoot 'codex-skills-v5'))) {
         if ([string]::IsNullOrWhiteSpace($lib)) { continue }
-        # $skillsSource 已是绝对路径；codex-skills* 是相对 $PSScriptRoot 的目录名
+        # $skillsSource đã là đường dẫn tuyệt đối; codex-skills* là tên thư mục tương đối so với $PSScriptRoot
         $dir = if ([System.IO.Path]::IsPathRooted($lib)) { $lib } else { Join-Path $PSScriptRoot $lib }
         if (-not (Test-Path -LiteralPath $dir)) { continue }
         $names += @(Get-ChildItem -LiteralPath $dir -Directory -ErrorAction SilentlyContinue |
@@ -207,17 +207,17 @@ function Get-ShippedSkillNames {
     return @($names | Select-Object -Unique)
 }
 
-# 候选 = 上次安装清单 ∩ 随包技能库。
-# 只删同时满足三条的目录：上次由本工具装过、当前版本已不再分发、目录下确实有 SKILL.md。
-# 用户自己放进来的、ZERO-X从未分发过的技能一条都不沾 —— 纯靠随包清单判断会误删
-# 用户自建技能，所以必须先与上次安装清单取交集。
+# Ứng viên = danh sách lần cài trước ∩ thư viện kỹ năng kèm gói.
+# Chỉ xóa thư mục thỏa đồng thời ba điều kiện: lần trước do công cụ này cài, bản hiện tại không còn phát hành, trong thư mục thực sự có SKILL.md.
+# Kỹ năng người dùng tự bỏ vào, ZERO-X chưa từng phát hành thì không dính gì — chỉ dựa danh sách kèm gói sẽ xóa nhầm
+# kỹ năng người dùng tự dựng, nên bắt buộc phải lấy giao với danh sách lần cài trước.
 function Prune-StaleSkills([string[]]$Previous, [string[]]$Current) {
     $removedSkills = @()
     if (-not $Previous) { return $removedSkills }
     $shipped = Get-ShippedSkillNames
     foreach ($hsSkillName in $Previous) {
         if ([string]::IsNullOrWhiteSpace($hsSkillName)) { continue }
-        if ($shipped -notcontains $hsSkillName) { continue }  # 非随包技能，不动
+        if ($shipped -notcontains $hsSkillName) { continue }  # kỹ năng không kèm gói, không đụng
         if ($Current -contains $hsSkillName) { continue }
         $dest = Join-Path $skillsTarget $hsSkillName
         if (-not (Test-Path -LiteralPath $dest)) { continue }
@@ -228,17 +228,17 @@ function Prune-StaleSkills([string[]]$Previous, [string[]]$Current) {
     return $removedSkills
 }
 
-# 卸载时只删「上次安装清单 ∩ 随包技能库」。
-# 变量名不要用 $Names：PowerShell 动态作用域下，函数内 foreach 的迭代变量会写进
-# 调用方同名变量（调用处 $Names 恰好是上一轮 Install-Skills 的返回值），
-# 会把不属于本工具的技能一起删掉。
+# Khi gỡ chỉ xóa "danh sách lần cài trước ∩ thư viện kỹ năng kèm gói".
+# Tên biến đừng dùng $Names: trong dynamic scope của PowerShell, biến lặp của foreach trong hàm
+# ghi đè lên biến cùng tên phía gọi (biến $Names tại nơi gọi đúng bằng giá trị trả về của Install-Skills vòng trước),
+# sẽ xóa luôn cả những kỹ năng không thuộc công cụ này.
 function Remove-Skills([string[]]$SkillNames) {
     $removedSkills = @()
     if (-not $SkillNames) { return $removedSkills }
     $shipped = Get-ShippedSkillNames
     foreach ($hsSkillName in $SkillNames) {
         if ([string]::IsNullOrWhiteSpace($hsSkillName)) { continue }
-        if ($shipped -notcontains $hsSkillName) { continue }  # 非随包技能，不动
+        if ($shipped -notcontains $hsSkillName) { continue }  # kỹ năng không kèm gói, không đụng
         $dest = Join-Path $skillsTarget $hsSkillName
         if (Test-Path -LiteralPath $dest) {
             Remove-Item -LiteralPath $dest -Recurse -Force
@@ -248,7 +248,7 @@ function Remove-Skills([string[]]$SkillNames) {
     return $removedSkills
 }
 
-# 本构建不再随包分发提示词：卸载/还原模式不解析提示词文件，安装模式才要求它存在。
+# Build này không còn phát hành kèm chỉ lệnh: chế độ gỡ/khôi phục không phân tích file chỉ lệnh, chỉ chế độ cài mới yêu cầu nó tồn tại.
 if ([string]::IsNullOrWhiteSpace($SourcePrompt) -and -not ($Uninstall -or $RestoreMemory)) {
     $mdFiles = @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.md' -File | Sort-Object Name)
     if ($mdFiles.Count -eq 0) {
@@ -258,15 +258,15 @@ if ([string]::IsNullOrWhiteSpace($SourcePrompt) -and -not ($Uninstall -or $Resto
 }
 
 if ($Uninstall -or $RestoreMemory) {
-    # 1. 摘掉注入块：只按标记删，块外用户自己写的内容原样保留。
-    #    老版本是整份覆盖 + 整份还原备份，会把用户安装之后的编辑一起冲掉。
+    # 1. Gỡ khối tiêm: chỉ xóa theo marker, nội dung người dùng tự viết ngoài khối giữ nguyên.
+    #    Bản cũ ghi đè cả file + khôi phục cả file từ backup, sẽ xóa luôn các sửa đổi của người dùng sau khi cài.
     if (Test-Path -LiteralPath $claudeMd) {
         $cur = Read-Utf8 $claudeMd
         $blk = Find-InjectBlock $cur
         if ($blk) {
             $left = ($cur.Substring(0, $blk.Start) + $cur.Substring($blk.End)).Trim()
-            # 安装前留的原始备份还在、且块外内容和它一致（= 用户装完之后没自己改过）时，
-            # 直接用备份整份还原，做到逐字节回到安装前的样子（换行符/末尾空行都不漂移）。
+            # Khi bản backup nguyên gốc để trước lúc cài vẫn còn và nội dung ngoài khối trùng với nó (= người dùng không tự sửa sau khi cài),
+            # dùng backup khôi phục cả file, về đúng nguyên trạng từng byte trước khi cài (newline/dòng trống cuối không lệch).
             $managedBak = Join-Path $managedDir 'CLAUDE.md.bak'
             $normFn = { param($s) (($s -replace "`r`n", "`n").Trim()) }
             if ((Test-Path -LiteralPath $managedBak -PathType Leaf) -and
@@ -275,9 +275,9 @@ if ($Uninstall -or $RestoreMemory) {
                 Remove-Item -LiteralPath $managedBak -Force -ErrorAction SilentlyContinue
                 Write-Host "Restored original CLAUDE.md byte-for-byte (pre-install backup consumed)"
             } elseif ($left.Length -eq 0) {
-                # 摘完什么都不剩 = 这份文件本来就是我们建的：能找回干净的原始文件就还原，否则删掉。
-                # 注意用 Get-CleanClaudeBackup 而不是直接拿 managed-prompts 里那份备份 ——
-                # 那份备份本身可能就是更早的一次注入，还原它等于没卸载。
+                # Gỡ xong không còn gì = tệp này vốn do ta tạo: tìm lại được file nguyên gốc sạch thì khôi phục, không thì xóa.
+                # Chú ý dùng Get-CleanClaudeBackup chớ lấy thẳng bản backup trong managed-prompts —
+                # bản backup đó có thể chính là một lần tiêm sớm hơn, khôi phục nó cũng như chưa gỡ.
                 $clean = Get-CleanClaudeBackup
                 if ($clean) {
                     Copy-Item -LiteralPath $clean -Destination $claudeMd -Force
@@ -291,8 +291,8 @@ if ($Uninstall -or $RestoreMemory) {
                 Write-Host "Removed injected block from CLAUDE.md (user content kept)"
             }
         } elseif (Test-InjectionArtifact $claudeMd) {
-            # 没有标记、但内容就是ZERO-X提示词（老版本覆盖式注入留下的）：挪到一边留证，
-            # 能找回干净的原始文件就还原，找不到就让它不存在 —— 不能让注入内容赖着不走
+            # Không có marker nhưng nội dung chính là chỉ lệnh ZERO-X (bản cũ tiêm kiểu ghi đè để lại): sang một bên giữ chứng cứ,
+            # tìm lại được file nguyên gốc sạch thì khôi phục, không thấy thì để nó không tồn tại — không được để nội dung tiêm ở lại
             $aside = Join-Path $ClaudeHome ('CLAUDE.md.inject-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
             Move-Item -LiteralPath $claudeMd -Destination $aside -Force
             $clean = Get-CleanClaudeBackup
@@ -309,8 +309,8 @@ if ($Uninstall -or $RestoreMemory) {
     } else {
         Write-Host "No CLAUDE.md found, nothing to do"
     }
-    # 2. 删除同步安装的 skills —— 「装回原始记忆」模式跳过整块：技能要留着，
-    #    install-state.json（技能清单就存在里面）也必须一起留，否则以后真卸载找不到该删哪些。
+    # 2. Xóa các skills đã cài đồng bộ — chế độ "Khôi phục bộ nhớ nguyên bản" bỏ qua cả khối này: kỹ năng phải giữ,
+    #    install-state.json (danh sách kỹ năng nằm trong đó) cũng phải giữ luôn, nếu không sau này gỡ thật không biết xóa gì.
     if ($RestoreMemory) {
         Write-Host "Restore-memory: managed skills and install-state.json kept"
         exit 0
@@ -327,7 +327,7 @@ if ($Uninstall -or $RestoreMemory) {
                     Write-Host "No managed skills to remove"
                 }
             }
-            # 把安装前属于用户自己的同名技能搬回来（安装时挪成了 <名>.bak-<时间戳>）
+            # Đưa lại các kỹ năng trùng tên thuộc về người dùng trước khi cài (lúc cài đã chuyển thành <tên>.bak-<timestamp>)
             if ($state.backedUpSkills) {
                 foreach ($prop in $state.backedUpSkills.PSObject.Properties) {
                     $bak = [string]$prop.Value
@@ -355,11 +355,11 @@ if (-not (Test-Path -LiteralPath $SourcePrompt)) {
 New-Item -ItemType Directory -Force -Path $ClaudeHome | Out-Null
 New-Item -ItemType Directory -Force -Path $managedDir | Out-Null
 
-# 注入方式：带标记的块。原则和 install.ps1 写 AGENTS.md 一致 ——
-#   · 用户自己写的内容一律保留（首次注入前备份一份原文件）
-#   · 已经有块就只换块内内容
-#   · 整份文件本来就是提示词（含老版本写下的「标记+提示词」形态）才整份改写
-# 老版本是「整体覆盖 + 卸载整份还原备份」，既会吃掉用户原有内容，也会冲掉装完之后的编辑。
+# Cách tiêm: khối có marker. Nguyên tắc giống install.ps1 khi ghi AGENTS.md —
+#   · Nội dung người dùng tự viết đều giữ (lần tiêm đầu backup một bản file gốc)
+#   · Đã có khối thì chỉ thay nội dung trong khối
+#   · Cả file vốn là chỉ lệnh (gồm dạng "marker + chỉ lệnh" bản cũ để lại) mới viết lại cả file
+# Bản cũ "ghi đè toàn bộ + khi gỡ khôi phục cả file từ backup" vừa nuốt nội dung có sẵn của người dùng, vừa xóa các sửa đổi sau khi cài.
 $promptText = (Read-Utf8 $SourcePrompt).TrimEnd()
 $markerBegin = '<!-- ZERO-X-INJECT:BEGIN prompt=' + (Split-Path -Leaf $SourcePrompt) + ' -->'
 $block = $markerBegin + [Environment]::NewLine + $promptText + [Environment]::NewLine + $markerEnd
@@ -375,7 +375,7 @@ if ($normExisting.Length -gt 0) {
     if ($normExisting -eq $normBody) {
         $isPromptOnly = $true
     } else {
-        # 去掉已有的注入块之后再比：老版本写下的「块内只有提示词」也算
+        # So lại sau khi bỏ khối tiêm có sẵn: dạng bản cũ "trong khối chỉ có chỉ lệnh" cũng tính
         $blk0 = Find-InjectBlock $existing
         if ($blk0) {
             $outside = & $norm ($existing.Substring(0, $blk0.Start) + $existing.Substring($blk0.End))
@@ -393,7 +393,7 @@ if ($normExisting.Length -gt 0) {
 
 $blk = Find-InjectBlock $existing
 if ($blk) {
-    # 已有注入块：只换块内内容，块外的用户内容原样保留
+    # Đã có khối tiêm: chỉ thay nội dung trong khối, nội dung người dùng ngoài khối giữ nguyên
     $existing = $existing.Substring(0, $blk.Start) + $block + $existing.Substring($blk.End)
     Write-Utf8NoBom $claudeMd ($existing.TrimEnd() + [Environment]::NewLine)
     Write-Host "Updated injected block in CLAUDE.md (user content kept)"
@@ -401,14 +401,14 @@ if ($blk) {
     Write-Utf8NoBom $claudeMd ($block + [Environment]::NewLine)
     Write-Host "Injected prompt -> $claudeMd"
 } elseif (Test-InjectionArtifact $claudeMd) {
-    # 老版本覆盖式注入留下的残渣（没标记、内容却就是提示词）：挪到一边留证再写新块，
-    # 不能当成"用户自己的内容"往后追加，否则会越堆越长
+    # Mẩu residual bản cũ tiêm kiểu ghi đè để lại (không marker nhưng nội dung chính là chỉ lệnh): sang một bên giữ chứng cứ rồi ghi khối mới,
+    # không được coi là "nội dung người dùng" để nối vào sau, nếu không sẽ càng chồng càng dài
     $aside = Join-Path $ClaudeHome ('CLAUDE.md.inject-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
     Move-Item -LiteralPath $claudeMd -Destination $aside -Force
     Write-Utf8NoBom $claudeMd ($block + [Environment]::NewLine)
     Write-Host ("Replaced stale injection -> " + $claudeMd + " (stale copy kept at " + (Split-Path -Leaf $aside) + ")")
 } else {
-    # 用户自己的内容：仅首次备份原文件，再把块追加到末尾
+    # Nội dung của người dùng: chỉ lần đầu backup file gốc, rồi nối khối vào cuối
     if (-not (Test-Path -LiteralPath $backupPath)) {
         Copy-Item -LiteralPath $claudeMd -Destination $backupPath -Force
         Write-Host "Backed up original CLAUDE.md"
@@ -417,7 +417,7 @@ if ($blk) {
     Write-Host "Block appended -> $claudeMd (original content kept)"
 }
 
-# 先读上一次安装写下的技能清单（新版装完要按它清理旧版遗留）
+# Đọc trước danh sách kỹ năng ghi ở lần cài trước (cài bản mới xong phải dọn dư thừa của bản cũ theo nó)
 $prevSkills = @()
 $prevStatePath = Join-Path $managedDir 'install-state.json'
 if (Test-Path -LiteralPath $prevStatePath) {
@@ -427,13 +427,13 @@ if (Test-Path -LiteralPath $prevStatePath) {
     } catch {}
 }
 
-# 同步安装 skills
+# Cài đồng bộ skills
 $installedSkills = Install-Skills
 if ($installedSkills.Count -gt 0) {
     Write-Host ("Skills written: " + ($installedSkills -join ", "))
 }
 
-# 清掉上一版遗留、新版技能库里已移除的技能
+# Dọn kỹ năng bản trước để lại mà thư viện kỹ năng bản mới đã gỡ bỏ
 $staleSkills = Prune-StaleSkills $prevSkills $installedSkills
 if ($staleSkills.Count -gt 0) {
     Write-Host ("Dropped stale skills from the earlier version: " + ($staleSkills -join ", "))

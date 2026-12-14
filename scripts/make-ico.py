@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""把一张 PNG 转成多尺寸 .ico（给 rcedit 写 exe 图标用）。
+"""Chuyển một PNG sang .ico nhiều kích thước (dùng cho rcedit ghi icon exe).
 
-用法: python scripts/make-ico.py <源图.png> <输出.ico>
+Cách dùng: python scripts/make-ico.py <anh-nguon.png> <ket-qua.ico>
 
-ICO 里每个尺寸存一份 PNG 数据（Vista 以后支持），比 BMP 条目简单且无损。
+Mỗi kích thước trong ICO lưu một bản dữ liệu PNG (Vista trở đi hỗ trợ),
+đơn giản hơn và không mất dữ liệu so với mục BMP.
 """
 import struct
 import sys
@@ -17,7 +18,7 @@ SIZES = (16, 24, 32, 48, 64, 128, 256)
 
 
 def png_bytes(img: QImage) -> bytes:
-    """把 QImage 编码成 PNG 字节。"""
+    """Mã hóa QImage thành byte PNG."""
     from PySide6.QtCore import QBuffer, QByteArray
 
     ba = QByteArray()
@@ -30,14 +31,14 @@ def png_bytes(img: QImage) -> bytes:
 
 def main() -> None:
     if len(sys.argv) < 3:
-        raise SystemExit("用法: python scripts/make-ico.py <源图.png> <输出.ico>")
+        raise SystemExit("Cách dùng: python scripts/make-ico.py <anh-nguon.png> <ket-qua.ico>")
     src, dst = sys.argv[1], sys.argv[2]
 
-    app = QApplication(sys.argv)  # noqa: F841  QImage 需要 QGuiApplication
+    app = QApplication(sys.argv)  # noqa: F841  QImage cần QGuiApplication
 
     base = QImage(src)
     if base.isNull():
-        raise SystemExit("读不到图片: " + src)
+        raise SystemExit("không đọc được ảnh: " + src)
 
     entries = []
     for s in SIZES:
@@ -48,15 +49,15 @@ def main() -> None:
     out = bytearray(struct.pack("<HHH", 0, 1, len(entries)))
     offset = 6 + 16 * len(entries)
     for s, data in entries:
-        # 宽高为 256 时写 0
+        # width/height bằng 256 thì ghi 0
         out += struct.pack(
             "<BBBBHHII",
             s if s < 256 else 0,
             s if s < 256 else 0,
-            0,        # 调色板数
-            0,        # 保留
-            1,        # 色彩平面
-            32,       # 位深
+            0,        # số màu palette
+            0,        # dự phòng
+            1,        # số mặt màu
+            32,       # độ sâu bit
             len(data),
             offset,
         )
@@ -66,7 +67,7 @@ def main() -> None:
 
     with open(dst, "wb") as f:
         f.write(out)
-    print("wrote %s（%d 个尺寸: %s）" % (dst, len(entries), ",".join(str(s) for s in SIZES)))
+    print("wrote %s (%d kích thước: %s)" % (dst, len(entries), ",".join(str(s) for s in SIZES)))
 
 
 if __name__ == "__main__":

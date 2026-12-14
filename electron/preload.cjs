@@ -1,7 +1,7 @@
 "use strict";
 const { contextBridge, ipcRenderer } = require("electron");
 
-// 渲染进程唯一的对外通道；不开 nodeIntegration。
+// Kênh ra ngoài duy nhất của renderer process; không bật nodeIntegration.
 contextBridge.exposeInMainWorld("hs", {
   state: () => ipcRenderer.invoke("tool:state"),
   memory: () => ipcRenderer.invoke("tool:memory"),
@@ -21,7 +21,7 @@ contextBridge.exposeInMainWorld("hs", {
   patchRevert: (id) => ipcRenderer.invoke("tool:patch:revert", id),
   install: (targetId, mode) => ipcRenderer.invoke("tool:install", targetId, mode),
   uninstall: (targetId) => ipcRenderer.invoke("tool:uninstall", targetId),
-  // 装回原始记忆：还原安装前的记忆档案，保留技能库（仅 WorkBuddy）
+  // Cài lại bộ nhớ gốc: khôi phục hồ sơ bộ nhớ trước khi cài, giữ lại kho kỹ năng (chỉ WorkBuddy)
   restoreMemory: (targetId) => ipcRenderer.invoke("tool:restoreMemory", targetId),
   restartCodex: () => ipcRenderer.invoke("tool:restartCodex"),
   openQQ: (url) => ipcRenderer.invoke("tool:openQQ", url),

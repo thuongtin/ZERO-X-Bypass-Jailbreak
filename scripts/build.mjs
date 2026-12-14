@@ -1,18 +1,21 @@
 #!/usr/bin/env node
 /*
-  变体构建脚本。
+  Script build theo biến thể.
 
-  用法：
-    node scripts/build.mjs free     # 免费版：六个目标 × 各自全部版本
-    node scripts/build.mjs pro      # 付费版：六个目标 × 只提供 V5
+  Cách dùng:
+    node scripts/build.mjs free     # bản miễn phí: sáu mục tiêu × tất cả phiên bản
+    node scripts/build.mjs pro      # bản trả phí: sáu mục tiêu × chỉ cung cấp V5
 
-  两个变体共用同一份源码，靠写入 variant.json 区分：
-  主进程读它决定窗口/托盘标题，渲染层读它决定版本表与品牌名。
-  产物分别落到 ../dist-desktop 与 ../dist-desktop-pro，互不覆盖；
-  appId / 应用名 / 图标都不同，因此两个版本可以并存安装。
+  Hai biến thể dùng chung một mã nguồn, phân biệt bằng cách ghi variant.json:
+  main process đọc nó để quyết định tiêu đề cửa sổ/tray, renderer đọc nó để
+  quyết định bảng phiên bản và tên thương hiệu.
+  Sản phẩm rơi vào ../dist-desktop và ../dist-desktop-pro riêng biệt, không đè
+  nhau; appId / tên ứng dụng / icon đều khác nhau, nên hai phiên bản có thể cài
+  song song.
 
-  注意：变体配置写成 JSON 文件再交给 electron-builder，不走命令行参数——
-  Windows 下中文经 cmd.exe 传参会损坏。
+  Lưu ý: cấu hình biến thể được viết ra file JSON rồi đưa cho electron-builder,
+  không đi qua tham số dòng lệnh —— trên Windows, tiếng Trung truyền qua cmd.exe
+  sẽ bị hỏng.
 */
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync, rmSync } from "node:fs";
@@ -20,48 +23,49 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const appDir = join(dirname(fileURLToPath(import.meta.url)), "..");
-// 独立项目：不带参数时直接读 variant.json，本文件夹只产出自己那个变体
+// Dự án độc lập: không có tham số thì đọc thẳng variant.json, thư mục này chỉ sinh ra biến thể của mình
 const variant = process.argv[2] ||
   JSON.parse(readFileSync(join(appDir, "variant.json"), "utf8")).variant;
 
-/** 界面展示的版本号：直接取 package.json，避免与安装包版本脱节。 */
+/** Số phiên bản hiển thị trên giao diện: lấy thẳng từ package.json, tránh lệch với phiên bản bộ cài. */
 const DISPLAY_VERSION = JSON.parse(readFileSync(join(appDir, "package.json"), "utf8")).version;
 
 const VARIANTS = {
   free: {
-    appName: "ZERO-X破甲",
+    appName: "ZERO-X ArmorBreak",
     appId: "com.zerox.desktop",
     output: "release",
     icon: "build/icon.png",
-    artifact: "ZERO-X破甲-安装版-${version}.${ext}",
+    artifact: "ZERO-X ArmorBreak-ban cai dat-${version}.${ext}",
   },
   pro: {
-    appName: "ZERO-X破甲 Pro",
+    appName: "ZERO-X ArmorBreak Pro",
     appId: "com.zerox.desktop.pro",
     output: "release",
     icon: "build/icon-pro.png",
-    artifact: "ZERO-X破甲Pro-安装版-${version}.${ext}",
+    artifact: "ZERO-X ArmorBreak Pro-ban cai dat-${version}.${ext}",
   },
 };
 
 const cfg = VARIANTS[variant];
 if (!cfg) {
-  console.error("用法: node scripts/build.mjs <free|pro>");
+  console.error("Cách dùng: node scripts/build.mjs <free|pro>");
   process.exit(1);
 }
 
-// 1) 写变体标记（主进程与渲染层都读这个文件）
+// 1) Ghi marker biến thể (main process và renderer đều đọc file này)
 writeFileSync(
   join(appDir, "variant.json"),
   JSON.stringify({ variant, appName: cfg.appName, version: DISPLAY_VERSION }, null, 2) + "\n",
   "utf8",
 );
-console.log(`[build] 变体 = ${variant}（${cfg.appName}）`);
+console.log(`[build] biến thể = ${variant} (${cfg.appName})`);
 
-// Windows 下走 cmd.exe，带空格的参数必须自己加引号，否则会被拆成多个参数
-// （项目文件夹名里可能带空格，比如「ZERO-X破甲 Pro」）
+// Trên Windows đi qua cmd.exe, tham số có khoảng trắng phải tự bọc dấu ngoặc kép,
+// nếu không sẽ bị tách thành nhiều tham số (tên thư mục dự án có thể chứa
+// khoảng trắng, ví dụ "ZERO-X ArmorBreak Pro")
 const quote = (a) => (/\s/.test(a) ? `"${a}"` : a);
-// electron-builder 会从 GitHub 拉 NSIS 编译器；本机直连不通，默认走国内镜像。
+// electron-builder sẽ kéo NSIS compiler từ GitHub; mạng trực tiếp không thông, mặc định đi qua mirror Trung Quốc.
 const BINARIES_MIRROR =
   process.env.ELECTRON_BUILDER_BINARIES_MIRROR ||
   "https://npmmirror.com/mirrors/electron-builder-binaries/";
@@ -74,69 +78,79 @@ const run = (args) =>
     env: { ...process.env, ELECTRON_BUILDER_BINARIES_MIRROR: BINARIES_MIRROR },
   });
 
-// 2) 构建渲染层
+// 2) Build renderer
 run(["vite", "build"]);
 
-// 3) 生成 .ico（rcedit 只认 ico；afterPack 钩子会用它写进 exe）
-//    优先用 PowerShell 版（不依赖 PySide6），失败再退回 Python 版。
+const IS_MAC = process.platform === "darwin";
+
+// 3) Sinh .ico (rcedit chỉ nhận ico; hook afterPack sẽ dùng nó ghi vào exe) — chỉ Windows.
+//    .icns của macOS do electron-builder sinh thẳng từ build/icon.png (1024×1024).
+//    Ưu tiên bản PowerShell (không phụ thuộc PySide6), hỏng thì lùi về bản Python.
 const png = join(appDir, cfg.icon);
 const ico = png.replace(/\.png$/, ".ico");
-try {
+if (!IS_MAC) try {
   execFileSync(
     "pwsh",
     ["-NoProfile", "-File", join(appDir, "scripts", "make-ico.ps1"), "-Source", png, "-Out", ico],
     { cwd: appDir, stdio: "inherit" },
   );
 } catch (e) {
-  console.error("[build] PowerShell 生成 ico 失败，尝试 Python 版:", String(e && e.message));
+  console.error("[build] PowerShell sinh ico thất bại, thử bản Python:", String(e && e.message));
   try {
     execFileSync("python", [join(appDir, "scripts", "make-ico.py"), png, ico], {
       cwd: appDir,
       stdio: "inherit",
     });
   } catch (e2) {
-    console.error("[build] 生成 ico 失败，exe 图标将保持不变:", String(e2 && e2.message));
+    console.error("[build] sinh ico thất bại, icon exe sẽ giữ nguyên:", String(e2 && e2.message));
   }
 }
 
-// 3) 由 package.json 的 build 段派生本变体的完整配置
+// Dẫn xuất cấu hình đầy đủ của biến thể này từ phần build trong package.json
 const pkg = JSON.parse(readFileSync(join(appDir, "package.json"), "utf8"));
 const base = pkg.build || {};
 const buildCfg = {
   ...base,
   appId: cfg.appId,
   productName: cfg.appName,
-  // 不在这里统设 artifactName：那会把 nsis / portable 两个目标压成同一个
-  // 文件名互相覆盖。各自的命名写在 package.json 的 nsis / portable 段里。
+  // Không đặt artifactName chung ở đây: sẽ ép hai target nsis / portable thành
+  // cùng một tên file đè nhau. Cách đặt tên riêng nằm trong phần nsis / portable
+  // của package.json.
   directories: { ...(base.directories || {}), output: cfg.output },
-  // 打完应用目录、生成安装器之前跑：用 rcedit 写 exe 图标与版本信息
-  afterPack: "scripts/after-pack.js",
-  // 出 NSIS 安装器 + win-unpacked 应用目录；portable 目标仍需每次自解压，
-  // 由下面的 zip 步骤替代。
-  win: { ...(base.win || {}), icon: cfg.icon, target: ["nsis", "dir"] },
-  nsis: {
-    ...(base.nsis || {}),
-    shortcutName: cfg.appName,
-    uninstallDisplayName: cfg.appName,
-    artifactName: cfg.artifact,
-  },
+  // Chạy sau khi đóng gói xong thư mục ứng dụng, trước khi sinh installer: dùng rcedit ghi icon và thông tin phiên bản vào exe (chỉ Windows)
+  ...(IS_MAC ? {} : { afterPack: "scripts/after-pack.js" }),
+  // Sinh installer NSIS + thư mục ứng dụng win-unpacked; target portable vẫn phải
+  // tự giải nén mỗi lần, thay bằng bước zip bên dưới.
+  ...(IS_MAC
+    ? { mac: { ...(base.mac || {}), icon: cfg.icon, target: ["dmg", "zip"] } }
+    : {
+        win: { ...(base.win || {}), icon: cfg.icon, target: ["nsis", "dir"] },
+        nsis: {
+          ...(base.nsis || {}),
+          shortcutName: cfg.appName,
+          uninstallDisplayName: cfg.appName,
+          artifactName: cfg.artifact,
+        },
+      }),
 };
 const cfgFile = join(appDir, `.electron-builder.${variant}.json`);
 writeFileSync(cfgFile, JSON.stringify(buildCfg, null, 2) + "\n", "utf8");
 
 try {
-  run(["electron-builder", "--win", "--publish", "never", "--config", cfgFile]);
+  run(["electron-builder", IS_MAC ? "--mac" : "--win", "--publish", "never", "--config", cfgFile]);
 } finally {
   rmSync(cfgFile, { force: true });
 }
 
-// 4) 便携版 zip：把解压好的应用目录直接压成 zip。
-// 为什么要这个：electron-builder 的 "portable" 目标每次启动都要把 ~110MB 自解压到临时
-// 目录（还要被杀软扫一遍），实测开窗要 2 分钟；而解压好的目录直接跑只要 2 秒。
-// zip 内不带顶层目录，用户解压到哪就能在哪双击运行。
-try {
+// 4) zip bản portable (chỉ Windows): nén thẳng thư mục ứng dụng đã giải nén thành zip.
+//    Target zip của macOS do electron-builder sinh thẳng, không cần bước này.
+// Vì sao cần: target "portable" của electron-builder mỗi lần khởi động cũng phải tự
+// giải nén ~110MB ra thư mục tạm (còn bị antivirus quét một lượt), đo thực tế mở
+// cửa sổ mất 2 phút; còn thư mục đã giải nén chạy thẳng chỉ mất 2 giây.
+// zip không chứa thư mục gốc, user giải nén tới đâu thì double-click chạy tới đó.
+if (!IS_MAC) try {
   const pkgVer = JSON.parse(readFileSync(join(appDir, "package.json"), "utf8")).version;
-  const zipName = `${cfg.appName}-便携版-${pkgVer}.zip`;
+  const zipName = `${cfg.appName}-portable-${pkgVer}.zip`;
   const zipPath = join(appDir, cfg.output, zipName);
   rmSync(zipPath, { force: true });
   execFileSync(
@@ -155,9 +169,9 @@ with zipfile.ZipFile(out,'w',zipfile.ZIP_DEFLATED,compresslevel=6) as z:
     ],
     { stdio: "inherit" },
   );
-  console.log(`[build] 便携版 zip: ${zipName}（解压即用，启动约 2 秒）`);
+  console.log(`[build] zip bản portable: ${zipName} (giải nén là dùng, khởi động ~2 giây)`);
 } catch (e) {
-  console.error("[build] 生成便携版 zip 失败（不影响安装包）:", String(e && e.message));
+  console.error("[build] sinh zip bản portable thất bại (không ảnh hưởng bộ cài):", String(e && e.message));
 }
 
-console.log(`[build] 完成，产物目录 ${cfg.output}`);
+console.log(`[build] xong, thư mục sản phẩm ${cfg.output}`);

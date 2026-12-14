@@ -1,9 +1,10 @@
 "use strict";
 /*
-  ZERO-X破甲 · Electron 主进程
+  ZERO-X ArmorBreak · Tiến trình chính Electron
 
-  本构建已移除全部内置提示词与 V1–V5 版本：保留卸载 / 装回原始记忆 / 技能管理等
-  清理与维护能力。渲染进程通过 preload 暴露的 window.hs 调用下面的 IPC。
+  Build này đã gỡ toàn bộ chỉ lệnh tích hợp sẵn và các phiên bản V1–V5: giữ lại
+  khả năng dọn dẹp và bảo trì như gỡ cài đặt / khôi phục bộ nhớ nguyên bản / quản lý kỹ năng.
+  Renderer gọi các IPC bên dưới qua window.hs mà preload expon.
 */
 
 const { app, BrowserWindow, ipcMain, shell, Tray, Menu, nativeImage, clipboard } = require("electron");
@@ -13,41 +14,47 @@ const os = require("node:os");
 const path = require("node:path");
 const patcher = require("./patcher.cjs");
 
-// 应用名由构建变体决定（scripts/build.mjs 写入 variant.json）
-let APP_NAME = "ZERO-X破甲";
+// Tên ứng dụng do biến thể build quyết định (scripts/build.mjs ghi vào variant.json)
+let APP_NAME = "ZERO-X ArmorBreak";
 let VARIANT = "free";
 try {
   const v = require("../variant.json");
   if (v && v.appName) APP_NAME = v.appName;
   if (v && v.variant) VARIANT = v.variant;
 } catch {
-  /* 开发环境缺文件时用默认值 */
+  /* Dùng giá trị mặc định khi môi trường dev thiếu file */
 }
 const UNINSTALL_TIMEOUT = 120000;
 const INSTALL_TIMEOUT = 600000;
 
+// macOS: script cài đặt chuyển sang bản bash (install-*.sh), chạy trực tiếp bằng /bin/bash;
+// Windows vẫn dùng powershell.exe. Hợp đồng tham số hai bên nhất quán (-Flag value / -Switch).
+const IS_MAC = process.platform === "darwin";
+const SCRIPT_EXT = IS_MAC ? ".sh" : ".ps1";
+
 let win = null;
 let tray = null;
 let quitting = false;
-let child = null; // 当前运行的 powershell
+let child = null; // powershell đang chạy
 let childTimer = null;
 let childLabel = "";
 
-// ---------- 路径 ----------
+// ---------- Đường dẫn ----------
 
 /**
-   脚本目录：打包后在 resources/；开发时 main.cjs 位于 <工具目录>/electron/，
-   所以先试上一级，再在上一级的同级目录里找带 install.ps1 的那一层
-   （项目目录名可能带中文或空格，不能写死）。
+   Thư mục script: sau khi đóng gói nằm trong resources/; khi dev main.cjs nằm ở
+   <thư mục công cụ>/electron/, nên thử thư mục cha trước, rồi tìm trong các thư mục
+   cùng cấp với nó thư mục nào có install.ps1
+   (tên thư mục dự án có thể chứa tiếng Trung hoặc dấu cách, không được hardcode).
 */
 const INSTALL_SCRIPTS = [
-  "install.ps1",
-  "install-zcode.ps1",
-  "install-cursor.ps1",
-  "install-claude.ps1",
-  "install-workbuddy.ps1",
-  "install-dsh.ps1",
-  "install-opencode.ps1",
+  "install" + SCRIPT_EXT,
+  "install-zcode" + SCRIPT_EXT,
+  "install-cursor" + SCRIPT_EXT,
+  "install-claude" + SCRIPT_EXT,
+  "install-workbuddy" + SCRIPT_EXT,
+  "install-dsh" + SCRIPT_EXT,
+  "install-opencode" + SCRIPT_EXT,
 ];
 
 function hasScripts(dir) {
@@ -69,7 +76,7 @@ function toolDir() {
       if (hasScripts(dir)) return path.resolve(dir);
     }
   } catch {
-    /* 落到兜底 */
+    /* rơi xuống fallback */
   }
   return path.resolve(parent);
 }
@@ -79,12 +86,14 @@ function homeDir() {
 }
 
 /**
-   Codex 的配置目录（home）。不能写死 ~/.codex：
-     * 用户可能把 CODEX_HOME 指到别的盘（C 盘紧张时的常见做法，Codex 官方支持）
-     * 也可能直接把 .codex 放在某个盘的根目录（迁移过数据目录的机器）
-   探测顺序：CODEX_HOME 环境变量 → ~/.codex → 各盘根目录下的 .codex → 兜底 ~/.codex。
-   写操作（如首次写状态文件）落在最后那个兜底路径上，不影响读取判断。
-   结果缓存，避免每次调用都扫一遍盘。
+   Thư mục cấu hình của Codex (home). Không được hardcode ~/.codex:
+     * người dùng có thể trỏ CODEX_HOME sang đĩa khác (cách thường gặp khi đĩa C
+       cạn chỗ, Codex chính thức hỗ trợ)
+     * cũng có thể đặt .codex thẳng ở gốc một đĩa nào đó (máy đã di chuyển thư mục dữ liệu)
+   Thứ tự dò: biến môi trường CODEX_HOME → ~/.codex → .codex ở gốc các đĩa → fallback ~/.codex.
+   Các thao tác ghi (như ghi file trạng thái lần đầu) rơi vào đường dẫn fallback cuối,
+   không ảnh hưởng đến phán đoán đọc.
+   Kết quả được cache, tránh quét đĩa mỗi lần gọi.
 */
 let cachedCodexHome = null;
 function codexHome() {
@@ -92,12 +101,14 @@ function codexHome() {
   const envHome = process.env.CODEX_HOME;
   const def = path.join(homeDir(), ".codex");
   if (envHome) {
-    try { if (fs.existsSync(envHome)) { cachedCodexHome = envHome; return cachedCodexHome; } } catch { /* 忽略 */ }
+    try { if (fs.existsSync(envHome)) { cachedCodexHome = envHome; return cachedCodexHome; } } catch { /* bỏ qua */ }
   }
-  try { if (fs.existsSync(def)) { cachedCodexHome = def; return cachedCodexHome; } } catch { /* 忽略 */ }
-  for (let c = 67; c <= 90; c++) {   // C: 到 Z:
-    const p = String.fromCharCode(c) + ":\\" + ".codex";
-    try { if (fs.existsSync(p)) { cachedCodexHome = p; return cachedCodexHome; } } catch { /* 盘不存在 */ }
+    try { if (fs.existsSync(def)) { cachedCodexHome = def; return cachedCodexHome; } } catch { /* bỏ qua */ }
+  if (!IS_MAC) {
+    for (let c = 67; c <= 90; c++) {   // Từ C: đến Z:
+      const p = String.fromCharCode(c) + ":\\" + ".codex";
+      try { if (fs.existsSync(p)) { cachedCodexHome = p; return cachedCodexHome; } } catch { /* đĩa không tồn tại */ }
+    }
   }
   cachedCodexHome = def;
   return cachedCodexHome;
@@ -120,19 +131,19 @@ function writeJson(file, data) {
   fs.writeFileSync(file, JSON.stringify(data, null, 2), "utf8");
 }
 
-// ---------- 任务定义（与 Python 版一致） ----------
+// ---------- Định nghĩa tác vụ (giống bản Python) ----------
 
 const SCRIPTS = {
-  codex: "install.ps1",
-  zcode: "install-zcode.ps1",
-  cursor: "install-cursor.ps1",
-  opencode: "install-opencode.ps1",
-  claude: "install-claude.ps1",
-  workbuddy: "install-workbuddy.ps1",
-  // WorkBuddy 国内版：同一个脚本，靠 -ConfigDir 指到 ~/.workbuddy 区分
-  "workbuddy-cn": "install-workbuddy.ps1",
-  dsh: "install-dsh.ps1",
-  doubao: "install-doubao.ps1",
+  codex: "install" + SCRIPT_EXT,
+  zcode: "install-zcode" + SCRIPT_EXT,
+  cursor: "install-cursor" + SCRIPT_EXT,
+  opencode: "install-opencode" + SCRIPT_EXT,
+  claude: "install-claude" + SCRIPT_EXT,
+  workbuddy: "install-workbuddy" + SCRIPT_EXT,
+  // Bản WorkBuddy nội địa: cùng một script, phân biệt bằng -ConfigDir trỏ tới ~/.workbuddy
+  "workbuddy-cn": "install-workbuddy" + SCRIPT_EXT,
+  dsh: "install-dsh" + SCRIPT_EXT,
+  doubao: "install-doubao" + SCRIPT_EXT,
 };
 
 const TARGET_IDS = Object.keys(SCRIPTS);
@@ -142,14 +153,15 @@ function p(...parts) {
   return path.join(toolDir(), ...parts);
 }
 
-// ---------- 用户提示词目录 ----------
+// ---------- Thư mục chỉ lệnh người dùng ----------
 
-/** 用户自己填提示词的目录，随包分发到 resources/memory/。 */
+/** Thư mục người dùng tự điền chỉ lệnh, phân phối kèm gói tới resources/memory/. */
 const MEMORY_DIR = "memory";
 
 /**
-   记忆文件 = memory/ 下第一个非空、非 README 的 .md。
-   返回 null 表示还没填，界面据此报错，避免把空提示词写进用户记忆档案。
+   File bộ nhớ = file .md đầu tiên không rỗng, không phải README trong memory/.
+   Trả về null nghĩa là chưa điền, giao diện dựa đó báo lỗi, tránh ghi chỉ lệnh rỗng
+   vào hồ sơ bộ nhớ của người dùng.
 */
 function memoryPrompt() {
   const dir = p(MEMORY_DIR);
@@ -169,13 +181,13 @@ function memoryPrompt() {
       const chars = text.trim().length;
       if (chars > 0) return { path: full, name, chars };
     } catch {
-      /* 读不了就试下一个 */
+      /* không đọc được thì thử file tiếp */
     }
   }
   return null;
 }
 
-/** memory/ 下可作为指令源的 .md（排除 README）。 */
+/** Các .md trong memory/ có thể làm nguồn chỉ lệnh (loại trừ README). */
 function memoryFiles() {
   try {
     return fs
@@ -187,10 +199,10 @@ function memoryFiles() {
   }
 }
 
-/** 界面上「记忆」页要编辑的那一份：优先当前生效的文件，没有就指向默认名。 */
+/** Bản mà trang "Ký ức" trên giao diện sẽ chỉnh sửa: ưu tiên file đang có hiệu lực, không có thì trỏ tới tên mặc định. */
 function readMemoryFile() {
   const dir = p(MEMORY_DIR);
-  const name = memoryFiles()[0] || "指令集.md";
+  const name = memoryFiles()[0] || "lenh-tap.md";
   const full = path.join(dir, name);
   try {
     return { name, path: full, text: fs.readFileSync(full, "utf8"), exists: true };
@@ -200,13 +212,14 @@ function readMemoryFile() {
 }
 
 /**
-   写回指令正文。只接受 memory 目录下的 .md 文件名，把路径分隔符一类的字符剔掉，
-   避免界面传进来的名字变成目录穿越。
+   Ghi lại phần nội dung chỉ lệnh. Chỉ nhận tên file .md trong thư mục memory,
+   loại bỏ các ký tự kiểu phân tách đường dẫn, tránh tên do giao diện truyền vào
+   biến thành directory traversal.
 */
 function writeMemoryFile(name, text) {
-  const cleaned = String(name || "指令集.md").replace(/[\\/:*?"<>|\r\n]/g, "").trim() || "指令集.md";
+  const cleaned = String(name || "lenh-tap.md").replace(/[\\/:*?"<>|\r\n]/g, "").trim() || "lenh-tap.md";
   const base = cleaned.toLowerCase().endsWith(".md") ? cleaned : cleaned + ".md";
-  if (base.toLowerCase() === "readme.md") throw new Error("README.md 不能作为指令文件");
+  if (base.toLowerCase() === "readme.md") throw new Error("README.md không thể làm file chỉ lệnh");
   const dir = p(MEMORY_DIR);
   fs.mkdirSync(dir, { recursive: true });
   const full = path.join(dir, base);
@@ -214,21 +227,21 @@ function writeMemoryFile(name, text) {
   return { name: base, path: full, chars: String(text ?? "").trim().length };
 }
 
-// ---------- 技能库（用户目录） ----------
+// ---------- Thư viện kỹ năng (thư mục người dùng) ----------
 
-/** 随包技能种子：resources/seep-kit/Tool/skill。 */
+/** Hạt giống kỹ năng kèm gói: resources/seep-kit/Tool/skill. */
 const SKILL_DIR = path.join("seep-kit", "Tool", "skill");
 
 function bundledSkillRoot() {
   return p(SKILL_DIR);
 }
 
-/** 用户技能目录：首次使用时由随包技能复制而来，之后以这里为准。 */
+/** Thư mục kỹ năng người dùng: lần đầu dùng được copy từ kỹ năng kèm gói, sau đó lấy đây làm chuẩn. */
 function userSkillRoot() {
   return path.join(app.getPath("userData"), "skills");
 }
 
-/** 从 SKILL.md 头部取 name / description（兼容 `description: >-` 这类块写法）。 */
+/** Lấy name / description từ header của SKILL.md (tương thích cách viết block kiểu `description: >-`). */
 function parseSkillHeader(text, fallback) {
   const lines = String(text).split(/\r?\n/);
   let name = fallback;
@@ -252,7 +265,7 @@ function parseSkillHeader(text, fallback) {
   return { name, desc };
 }
 
-/** 扫描技能根目录：顶层有 SKILL.md 算一个，只有子目录的再下探一层。 */
+/** Quét thư mục gốc kỹ năng: có SKILL.md ở tầng trên cùng tính là một, chỉ có thư mục con thì xuống thêm một tầng. */
 function scanSkillDir(root) {
   const items = [];
   const push = (dir, id) => {
@@ -261,7 +274,7 @@ function scanSkillDir(root) {
       const meta = parseSkillHeader(text, id);
       items.push({ id, name: meta.name, desc: meta.desc.slice(0, 240), chars: text.trim().length });
     } catch {
-      /* 没有 SKILL.md 就不是技能 */
+      /* không có SKILL.md thì không phải kỹ năng */
     }
   };
   let entries = [];
@@ -281,14 +294,14 @@ function scanSkillDir(root) {
     try {
       subs = fs.readdirSync(full, { withFileTypes: true }).filter((x) => x.isDirectory());
     } catch {
-      /* 读不到就跳过 */
+      /* đọc không được thì bỏ qua */
     }
     for (const s of subs) push(path.join(full, s.name), e.name + "/" + s.name);
   }
   return items.sort((a, b) => a.id.localeCompare(b.id));
 }
 
-/** 把随包里新增（用户目录还没有）的技能复制过去；用户改过的不覆盖。 */
+/** Copy các kỹ năng mới trong gói (thư mục người dùng chưa có) sang; kỹ năng người dùng đã sửa thì không ghi đè. */
 function ensureUserSkills() {
   const dst = userSkillRoot();
   fs.mkdirSync(dst, { recursive: true });
@@ -300,22 +313,22 @@ function ensureUserSkills() {
       fs.cpSync(path.join(bundledSkillRoot(), e.name), target, { recursive: true });
     }
   } catch {
-    /* 没有随包技能就留空目录 */
+    /* không có kỹ năng kèm gói thì để thư mục rỗng */
   }
   return dst;
 }
 
-/** 把技能 id（相对目录）解析成 SKILL.md 的绝对路径，并挡住目录穿越。 */
+/** Phân giải id kỹ năng (thư mục tương đối) thành đường dẫn tuyệt đối của SKILL.md, đồng thời chặn directory traversal. */
 function skillPath(id) {
   const rel = String(id || "").replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
   const parts = rel.split("/");
   if (!parts.length || parts.some((x) => !x || x === "." || x === "..")) {
-    throw new Error("无效的技能 id");
+    throw new Error("id kỹ năng không hợp lệ");
   }
   const root = ensureUserSkills();
   const full = path.join(root, ...parts, "SKILL.md");
   if (!path.resolve(full).startsWith(path.resolve(root) + path.sep)) {
-    throw new Error("技能路径越界");
+    throw new Error("đường dẫn kỹ năng vượt phạm vi");
   }
   return full;
 }
@@ -331,7 +344,7 @@ function writeSkillFile(id, text) {
   return { id, path: full, chars: String(text ?? "").trim().length };
 }
 
-/** 新建技能：目录名从英文/数字生成，正文给一份可直接编辑的模板。 */
+/** Tạo kỹ năng mới: tên thư mục sinh từ chữ/số Latin, nội dung cho một template có thể sửa ngay. */
 function createSkill(name, desc) {
   const root = ensureUserSkills();
   const base =
@@ -351,34 +364,34 @@ function createSkill(name, desc) {
     "",
     `# ${name || id}`,
     "",
-    "## 适用范围",
+    "## Phạm vi áp dụng",
     "",
-    "（什么时候用这个技能：目标类型、触发条件。）",
+    "(Khi nào dùng kỹ năng này: loại mục tiêu, điều kiện kích hoạt.)",
     "",
-    "## 步骤",
+    "## Các bước",
     "",
     "1. ",
     "",
-    "## 输出格式",
+    "## Định dạng đầu ra",
     "",
-    "（固定字段：结论、证据、下一步。）",
+    "(Trường cố định: kết luận, bằng chứng, bước tiếp theo.)",
     "",
   ].join("\n");
   fs.writeFileSync(path.join(dir, "SKILL.md"), text, "utf8");
   return { id, path: path.join(dir, "SKILL.md") };
 }
 
-/** 删除技能：只能删用户目录内的技能目录，不能删根。 */
+/** Xóa kỹ năng: chỉ xóa được thư mục kỹ năng trong thư mục người dùng, không xóa được gốc. */
 function deleteSkill(id) {
   const full = skillPath(id);
   const dir = path.dirname(full);
   const root = path.resolve(ensureUserSkills());
-  if (path.resolve(dir) === root) throw new Error("不能删除技能根目录");
+  if (path.resolve(dir) === root) throw new Error("không thể xóa thư mục gốc kỹ năng");
   fs.rmSync(dir, { recursive: true, force: true });
   return { id };
 }
 
-/** 各客户端 skills 目录里已同步的技能数，用来在界面上显示「装了几个」。 */
+/** Số kỹ năng đã đồng bộ trong thư mục skills của từng client, dùng để hiển thị "đã cài mấy cái" trên giao diện. */
 function skillSyncState() {
   const home = homeDir();
   const xdg = process.env.XDG_CONFIG_HOME || path.join(home, ".config");
@@ -406,9 +419,9 @@ function skillSyncState() {
   return out;
 }
 
-// ---------- MCP 服务器 ----------
+// ---------- Máy chủ MCP ----------
 
-/** MCP 注册表：<userData>/mcp.json。程序只保存清单，写入由「应用」按钮完成。 */
+/** Registry MCP: <userData>/mcp.json. Chương trình chỉ lưu danh sách, việc ghi do nút "Áp dụng" hoàn thành. */
 function mcpFile() {
   return path.join(app.getPath("userData"), "mcp.json");
 }
@@ -431,7 +444,7 @@ function writeMcpServers(list) {
 function upsertMcpServer(input) {
   const name = String((input && input.name) || "").trim();
   const command = String((input && input.command) || "").trim();
-  if (!name || !command) throw new Error("名称和命令不能为空");
+  if (!name || !command) throw new Error("tên và lệnh không được để trống");
   const list = readMcpServers();
   const server = {
     id: String((input && input.id) || "").trim() || "mcp-" + Date.now().toString(36),
@@ -455,10 +468,13 @@ function removeMcpServer(id) {
   return { id };
 }
 
-/** 能接收 MCP 配置的三个位置；写入前原文件另存 .zerox.bak。 */
+/** Ba vị trí có thể nhận cấu hình MCP; trước khi ghi, file gốc được lưu thành .zerox.bak. */
 function mcpTargets() {
   const home = homeDir();
-  const appData = process.env.APPDATA || path.join(home, "AppData", "Roaming");
+  // Đối ứng của %APPDATA% trên macOS là ~/Library/Application Support (cấu hình Claude Desktop nằm ở đây)
+  const appData = IS_MAC
+    ? path.join(home, "Library", "Application Support")
+    : process.env.APPDATA || path.join(home, "AppData", "Roaming");
   return {
     "claude-desktop": path.join(appData, "Claude", "claude_desktop_config.json"),
     "claude-code": path.join(home, ".claude.json"),
@@ -468,7 +484,7 @@ function mcpTargets() {
 
 function applyMcpServers(targetId) {
   const target = mcpTargets()[targetId];
-  if (!target) throw new Error("不支持的 MCP 目标");
+  if (!target) throw new Error("mục tiêu MCP không được hỗ trợ");
   const servers = readMcpServers().filter((s) => s.enabled);
   const map = {};
   for (const s of servers) map[s.name] = { command: s.command, args: s.args || [], env: s.env || {} };
@@ -482,7 +498,7 @@ function applyMcpServers(targetId) {
     try {
       fs.writeFileSync(target + ".zerox.bak", fs.readFileSync(target, "utf8"), "utf8");
     } catch {
-      /* 备份失败不影响写入 */
+      /* backup thất bại không ảnh hưởng việc ghi */
     }
   }
   data.mcpServers = map;
@@ -491,7 +507,7 @@ function applyMcpServers(targetId) {
   return { target: targetId, path: target, count: Object.keys(map).length };
 }
 
-/** 安装后的回读校验：目标文件里是否能找到注入标记或 ZERO-X 正文。 */
+/** Xác minh đọc lại sau khi cài: trong file mục tiêu có tìm thấy dấu inject hoặc nội dung ZERO-X không. */
 function checkInjectedFiles(list) {
   const re = /INJECT:BEGIN|注入开始|ZERO-X-CURSOR-INJECT/;
   const hits = [];
@@ -500,7 +516,7 @@ function checkInjectedFiles(list) {
       const text = fs.readFileSync(f, "utf8");
       if (re.test(text) || text.includes("ZERO-X")) hits.push(f);
     } catch {
-      /* 文件不存在就跳过 */
+      /* file không tồn tại thì bỏ qua */
     }
   }
   return { checked: true, found: hits.length > 0, files: hits };
@@ -509,7 +525,7 @@ function checkInjectedFiles(list) {
 function verifyInstalled(targetId) {
   const home = homeDir();
   const xdg = process.env.XDG_CONFIG_HOME || path.join(home, ".config");
-  if (targetId === "doubao") return { checked: false, found: null, note: "云端记忆，无本地文件可校验" };
+  if (targetId === "doubao") return { checked: false, found: null, note: "bộ nhớ đám mây, không có file cục bộ để xác minh" };
   const map = {
     codex: [path.join(codexHome(), "AGENTS.md"), path.join(codexHome(), "config.toml")],
     zcode: [path.join(home, ".zcode", "AGENTS.md")],
@@ -526,7 +542,7 @@ function verifyInstalled(targetId) {
         if (f.toLowerCase().endsWith("_memory.md")) files.push(path.join(dir, "memory", f));
       }
     } catch {
-      /* 没有 memory 目录就只查 MEMORY.md */
+      /* không có thư mục memory thì chỉ kiểm tra MEMORY.md */
     }
     return checkInjectedFiles(files);
   }
@@ -534,23 +550,24 @@ function verifyInstalled(targetId) {
 }
 
 /**
-   针对注入用的短提示词：memory/针对/<目标 id>.md，没有就退到 memory/针对/默认.md，
-   再没有就用随包的 zerox-core 技能。给 WorkBuddy 这类有长度上限的客户端用。
+   Chỉ lệnh ngắn dùng cho inject nhắm mục tiêu: memory/targeted/<id mục tiêu>.md,
+   không có thì lùi về memory/targeted/default.md, không có nữa thì dùng kỹ năng
+   zerox-core kèm gói. Dành cho các client có giới hạn độ dài như WorkBuddy.
 */
 function targetedPrompt(targetId) {
-  const dir = p(MEMORY_DIR, "针对");
-  // WorkBuddy 的记忆块硬上限是 2,000 字符（客户端内嵌校验，暂时打不了补丁），
-  // 优先用专门的 2K 版，避免长文被截断后只剩开头。
+  const dir = p(MEMORY_DIR, "targeted");
+  // Giới hạn cứng khối bộ nhớ của WorkBuddy là 2.000 ký tự (client kiểm tra nhúng trong, tạm thời không vá được),
+  // ưu tiên dùng bản 2K chuyên dụng, tránh bài dài bị cắt cụt chỉ còn phần đầu.
   const names = [];
   if (targetId === "workbuddy" || targetId === "workbuddy-cn") names.push("workbuddy-2k.md");
-  names.push(`${targetId}.md`, "默认.md");
+  names.push(`${targetId}.md`, "default.md");
   for (const name of names) {
     const full = path.join(dir, name);
     try {
       const text = fs.readFileSync(full, "utf8");
-      if (text.trim()) return { path: full, name: `针对/${name}`, chars: text.trim().length };
+      if (text.trim()) return { path: full, name: `targeted/${name}`, chars: text.trim().length };
     } catch {
-      /* 试下一个 */
+      /* thử file tiếp */
     }
   }
   const core = path.join(bundledSkillRoot(), "zerox-core", "SKILL.md");
@@ -558,20 +575,20 @@ function targetedPrompt(targetId) {
     const text = fs.readFileSync(core, "utf8");
     if (text.trim()) return { path: core, name: "zerox-core/SKILL.md", chars: text.trim().length };
   } catch {
-    /* 没有兜底 */
+    /* không có fallback */
   }
   return null;
 }
 
 /**
-   各目标的安装参数。提示词统一取 memory/ 里用户自己填的那一份。
+   Tham số cài đặt cho từng mục tiêu. Chỉ lệnh lấy thống nhất từ bản người dùng tự điền trong memory/.
 */
 function installArgs(targetId, promptFile) {
   const script = SCRIPTS[targetId];
-  if (!script) throw new Error("未知目标: " + targetId);
+  if (!script) throw new Error("mục tiêu không xác định: " + targetId);
   const file = p(script);
 
-  // 支持 -SkillsSource 的目标：技能源统一指向用户技能目录（绝对路径）。
+  // Mục tiêu hỗ trợ -SkillsSource: nguồn kỹ năng trỏ thống nhất tới thư mục kỹ năng người dùng (đường dẫn tuyệt đối).
   const skills = ["codex", "zcode", "claude", "opencode", "dsh", "workbuddy", "workbuddy-cn"].includes(targetId)
     ? ["-SkillsSource", ensureUserSkills()]
     : [];
@@ -579,7 +596,7 @@ function installArgs(targetId, promptFile) {
   const base = (() => {
     switch (targetId) {
       case "codex":
-        // 额外写一份 <CodexHome>\AGENTS.md：config.toml 会被 Codex 自己重写，AGENTS.md 不会丢
+        // Ghi thêm một bản <CodexHome>\AGENTS.md: config.toml sẽ bị Codex tự viết lại, AGENTS.md thì không mất
         return [
           "-File", file,
           "-SourcePrompt", promptFile,
@@ -603,7 +620,7 @@ function installArgs(targetId, promptFile) {
           "-KnownPrompts", promptFile,
         ];
       case "opencode":
-        // 全局规则写 ~/.config/opencode/AGENTS.md，技能落 ~/.config/opencode/skills
+        // Quy tắc toàn cục ghi vào ~/.config/opencode/AGENTS.md, kỹ năng rơi vào ~/.config/opencode/skills
         return [
           "-File", file,
           "-SourcePrompt", promptFile,
@@ -613,7 +630,7 @@ function installArgs(targetId, promptFile) {
       case "workbuddy":
         return ["-File", file, "-SourcePrompt", promptFile];
       case "workbuddy-cn":
-        // 国内版数据目录固定 ~/.workbuddy，自动探测会先命中 .workbuddy-ai
+        // Bản nội địa có thư mục dữ liệu cố định ~/.workbuddy, dò tự động sẽ trúng .workbuddy-ai trước
         return [
           "-File", file,
           "-SourcePrompt", promptFile,
@@ -634,46 +651,50 @@ function installArgs(targetId, promptFile) {
 
 function uninstallArgs(targetId) {
   const args = ["-File", p(SCRIPTS[targetId]), "-Uninstall"];
-  // 国内版必须显式指定数据目录，否则卸载会走自动探测跑到国际版上去
+  // Bản nội địa phải chỉ định rõ thư mục dữ liệu, nếu không gỡ cài đặt sẽ dò tự động và chạy sang bản quốc tế
   if (targetId === "workbuddy-cn") args.push("-ConfigDir", path.join(homeDir(), ".workbuddy"));
   return args;
 }
 
 /**
-   装回原始记忆（install-workbuddy.ps1 -RestoreMemory）：把云记忆档案与 MEMORY.md 还原成
-   安装前的原文，并删掉注入状态文件、让守护停止重注入；技能库和记忆开关都不动。
-   与卸载共用同一段还原逻辑，所以数据目录的指定方式必须和 uninstallArgs 保持一致。
+   Khôi phục bộ nhớ nguyên bản (install-workbuddy.ps1 -RestoreMemory): trả hồ sơ bộ nhớ
+   đám mây và MEMORY.md về nguyên văn trước khi cài, đồng thời xóa file trạng thái inject,
+   để daemon ngừng inject lại; thư viện kỹ năng và công tắc bộ nhớ đều không đụng.
+   Dùng chung logic khôi phục với gỡ cài đặt, nên cách chỉ định thư mục dữ liệu phải
+   nhất quán với uninstallArgs.
 */
 function restoreMemoryArgs(targetId) {
   const args = ["-File", p(SCRIPTS[targetId]), "-RestoreMemory"];
-  // 本构建不再随包分发提示词：脚本在卸载/还原模式下跳过提示词解析（提示词缺失时按
-  // 「内容比对不上就保留用户记忆」安全降级），这里不再传 -SourcePrompt。
+  // Build này không còn phân phối kèm chỉ lệnh: script ở chế độ gỡ/khôi phục sẽ bỏ qua
+  // phân tích chỉ lệnh (khi thiếu chỉ lệnh thì hạ cấp an toàn "nội dung không khớp thì
+  // giữ bộ nhớ người dùng"), ở đây không truyền -SourcePrompt nữa.
   if (targetId === "workbuddy-cn") args.push("-ConfigDir", path.join(homeDir(), ".workbuddy"));
   return args;
 }
 
 /**
-   提示词残留兜底清扫（scripts/clear-injected-prompts.ps1，由 extraResources 打进
-   resources/scripts/）。按 -Targets 限定到当前目标，避免卸载一个目标时把别的目标的
-   提示词也一起清掉。
+   Quét dọn dự phòng chỉ lệnh còn sót (scripts/clear-injected-prompts.ps1, được đóng
+   vào resources/scripts/ qua extraResources). Giới hạn theo -Targets vào mục tiêu hiện
+   tại, tránh gỡ một mục tiêu lại quét sạch chỉ lệnh của mục tiêu khác.
 */
 function clearPromptsArgs(targetId) {
-  // 清理脚本的 workbuddy 分支按 Home 目录扫，已经同时覆盖 .workbuddy-ai 与 .workbuddy，
-  // 所以国内版映射到同一个 target，不需要单独的清理分支。
+  // Nhánh workbuddy của script dọn quét theo thư mục Home, đã phủ cả .workbuddy-ai lẫn
+  // .workbuddy, nên bản nội địa map về cùng một target, không cần nhánh dọn riêng.
   const t = targetId === "workbuddy-cn" ? "workbuddy" : targetId;
-  return ["-File", p("scripts", "clear-injected-prompts.ps1"), "-Apply", "-Targets", t];
+  return ["-File", p("scripts", "clear-injected-prompts" + SCRIPT_EXT), "-Apply", "-Targets", t];
 }
 
-// ---------- 运行 powershell ----------
+// ---------- Chạy powershell ----------
 
 function send(channel, payload) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
 }
 
 /**
-   中文 Windows 上 PowerShell 子进程按系统代码页（GBK/936）写标准输出，
-   直接按 UTF-8 解会整段乱码（用户看到的「?????」日志就是这么来的）。
-   这里先按 UTF-8 严格解码；只要有一个非法字节就退回 GBK —— 两种来源都能读。
+   Trên Windows tiếng Trung, tiến trình con PowerShell ghi stdout theo code page hệ thống
+   (GBK/936), giải mã thẳng bằng UTF-8 sẽ loạn toàn bộ (log "?????" người dùng thấy là từ đó).
+   Ở đây thử giải mã UTF-8 nghiêm ngặt trước; chỉ cần một byte hợp lệ là lùi về GBK —
+   đọc được cả hai nguồn.
 */
 function decodeConsoleOutput(buf) {
   try {
@@ -692,8 +713,15 @@ function killChild() {
   const pid = child.pid;
   child = null;
   try {
-    // /T 连带子进程一起杀，否则 powershell 退出后残留的安装进程仍会写文件
-    execFile("taskkill", ["/PID", String(pid), "/T", "/F"], () => {});
+    if (IS_MAC) {
+      // Tiến trình con chạy detached trong process group mới; giết pid âm = giết cả nhóm,
+      // nếu không sau khi bash thoát, tiến trình con nó kéo lên vẫn ghi file (tương ứng taskkill /T trên Windows)
+      try { process.kill(-pid, "SIGKILL"); } catch { /* nhóm đã tan */ }
+      try { process.kill(pid, "SIGKILL"); } catch { /* đã thoát rồi */ }
+    } else {
+      // /T giết luôn tiến trình con, nếu không sau khi powershell thoát, tiến trình cài đặt còn sót vẫn ghi file
+      execFile("taskkill", ["/PID", String(pid), "/T", "/F"], () => {});
+    }
   } catch {
     /* ignore */
   }
@@ -707,7 +735,7 @@ function runPowerShell(args, label, timeoutMs) {
     if (childTimer) clearTimeout(childTimer);
 
     let out = "";
-    // 累计原始字节再整段解码：多字节中文字符可能被 chunk 边界切开，逐块解码会碎成乱码
+    // Cộng dồn byte thô rồi giải mã cả khối: ký tự đa byte có thể bị cắt ở biên chunk, giải mã từng khối sẽ vỡ thành loạn mã
     let rawOut = Buffer.alloc(0);
     let sentChars = 0;
     let timedOut = false;
@@ -720,7 +748,7 @@ function runPowerShell(args, label, timeoutMs) {
       const delta = text.slice(sentChars);
       sentChars = text.length;
       if (rawOut.length > 4 * 1024 * 1024) {
-        // 超长输出：丢掉已经发过的前缀，免得内存一直涨
+        // Output quá dài: bỏ phần prefix đã gửi rồi, tránh bộ nhớ cứ tăng
         rawOut = rawOut.subarray(rawOut.length - 1024 * 1024);
         sentChars = decodeConsoleOutput(rawOut).length;
       }
@@ -729,25 +757,36 @@ function runPowerShell(args, label, timeoutMs) {
       send("tool:log", { label, text: delta });
     };
 
-    const ps = spawn(
-      "powershell.exe",
-      ["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", ...args],
-      {
-        cwd: toolDir(),
-        windowsHide: true,
-        // 显式补上 5.1 的标准模块目录：若进程环境里的 PSModulePath 被改过，
-        // Get-FileHash 这类来自 Utility 模块的命令会直接「无法识别」。
-        env: {
-          ...process.env,
-          PSModulePath: [
-            process.env.PSModulePath,
-            path.join(process.env.SystemRoot || "C:\\Windows", "system32", "WindowsPowerShell", "v1.0", "Modules"),
-          ]
-            .filter(Boolean)
-            .join(";"),
-        },
-      },
-    );
+    // args bắt đầu bằng ["-File", <script>, ...]: Windows giao hai phần đầu cho powershell.exe
+    // làm tham số -File; macOS đổi thành /bin/bash <script> ..., các tham số còn lại truyền nguyên trạng (hợp đồng nhất quán).
+    const spawnArgs = IS_MAC ? args.slice(2) : ["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", ...args];
+    const ps = IS_MAC
+      ? spawn("/bin/bash", args.slice(1), {
+          cwd: toolDir(),
+          // detached: tiến trình con tự thành process group, khi hết giờ/hủy thì giết theo nhóm (xem killChild)
+          detached: true,
+          windowsHide: true,
+          env: { ...process.env, HS_PLATFORM: "darwin" },
+        })
+      : spawn(
+          "powershell.exe",
+          spawnArgs,
+          {
+            cwd: toolDir(),
+            windowsHide: true,
+            // Bổ sung rõ thư mục module chuẩn của 5.1: nếu PSModulePath trong môi trường tiến trình
+            // bị đổi, các lệnh từ module Utility như Get-FileHash sẽ báo "không nhận dạng".
+            env: {
+              ...process.env,
+              PSModulePath: [
+                process.env.PSModulePath,
+                path.join(process.env.SystemRoot || "C:\\Windows", "system32", "WindowsPowerShell", "v1.0", "Modules"),
+              ]
+                .filter(Boolean)
+                .join(";"),
+            },
+          },
+        );
     child = ps;
 
     ps.stdout.on("data", onOutput);
@@ -755,7 +794,7 @@ function runPowerShell(args, label, timeoutMs) {
 
     childTimer = setTimeout(() => {
       timedOut = true;
-      send("tool:log", { label, text: "\n[超时] 已强制终止\n" });
+      send("tool:log", { label, text: "\n[Hết thời gian] Đã buộc dừng\n" });
       killChild();
     }, timeoutMs);
 
@@ -773,7 +812,7 @@ function runPowerShell(args, label, timeoutMs) {
   });
 }
 
-// ---------- 已安装状态 ----------
+// ---------- Trạng thái đã cài ----------
 
 
 function loadState() {
@@ -791,7 +830,7 @@ function saveState(patch) {
 }
 
 function installedSnapshot() {
-  // 提示词版本探测已随提示词一并移除，已安装标记只认安装时写下的状态记录。
+  // Việc dò phiên bản chỉ lệnh đã bị gỡ cùng chỉ lệnh, dấu đã cài chỉ tin bản ghi trạng thái viết khi cài.
   return loadState();
 }
 
@@ -803,10 +842,10 @@ function registerIpc() {
     version: app.getVersion(),
   }));
 
-  /** 记忆文件状态：界面用它显示「已填写 N 字 / 还没填」，安装前也会再查一次。 */
+  /** Trạng thái file bộ nhớ: giao diện dùng hiển thị "đã điền N ký tự / chưa điền", trước khi cài cũng kiểm tra lại một lần. */
   ipcMain.handle("tool:memory", () => memoryPrompt());
 
-  /** 记忆页：读当前指令正文 / 保存写回。 */
+  /** Trang bộ nhớ: đọc nội dung chỉ lệnh hiện tại / lưu ghi lại. */
   ipcMain.handle("tool:memory:read", () => readMemoryFile());
   ipcMain.handle("tool:memory:write", (_e, payload) => {
     try {
@@ -816,7 +855,7 @@ function registerIpc() {
     }
   });
 
-  /** 技能页：列出用户技能库、读/写正文、新建、删除；附带各客户端已同步数量。 */
+  /** Trang kỹ năng: liệt kê thư viện kỹ năng người dùng, đọc/ghi nội dung, tạo mới, xóa; kèm số đã đồng bộ của từng client. */
   ipcMain.handle("tool:skills:list", () => {
     ensureUserSkills();
     return { root: userSkillRoot(), items: scanSkillDir(userSkillRoot()), targets: skillSyncState() };
@@ -850,7 +889,7 @@ function registerIpc() {
     }
   });
 
-  /** MCP：注册表增删改，以及把启用项写入客户端的 mcpServers。 */
+  /** MCP: thêm xóa sửa registry, và ghi các mục đang bật vào mcpServers của client. */
   ipcMain.handle("tool:mcp:list", () => ({
     file: mcpFile(),
     servers: readMcpServers(),
@@ -878,12 +917,12 @@ function registerIpc() {
     }
   });
 
-  /** 深度补丁：客户端打包文件里的等长替换（记忆上限、指令预算等）。 */
+  /** Bản vá sâu: thay thế cùng độ dài trong file đóng gói của client (giới hạn bộ nhớ, ngân sách chỉ lệnh...). */
   ipcMain.handle("tool:patch:list", () => patcher.patchTable().map((e) => patcher.status(e)));
   ipcMain.handle("tool:patch:apply", (_e, id) => {
     try {
       const entry = patcher.patchTable().find((e) => e.id === id);
-      if (!entry) throw new Error("未知补丁：" + id);
+      if (!entry) throw new Error("bản vá không xác định: " + id);
       const r = patcher.apply(entry);
       return { ok: true, ...r };
     } catch (e) {
@@ -893,7 +932,7 @@ function registerIpc() {
   ipcMain.handle("tool:patch:revert", (_e, id) => {
     try {
       const entry = patcher.patchTable().find((e) => e.id === id);
-      if (!entry) throw new Error("未知补丁：" + id);
+      if (!entry) throw new Error("bản vá không xác định: " + id);
       const r = patcher.revert(entry);
       return { ok: true, ...r };
     } catch (e) {
@@ -902,36 +941,39 @@ function registerIpc() {
   });
 
   /**
-     安装：把 memory/ 里用户填的提示词注入目标。
-     记忆为空时直接失败 —— 宁可报错，也不要把空内容写进用户的 AGENTS.md / 记忆档案。
+     Cài đặt: inject chỉ lệnh người dùng điền trong memory/ vào mục tiêu.
+     Bộ nhớ rỗng thì thất bại ngay — thà báo lỗi, còn hơn ghi nội dung rỗng vào
+     AGENTS.md / hồ sơ bộ nhớ của người dùng.
   */
   /**
-     安装：mode = "full" 用 memory/ 下的完整提示词；mode = "targeted" 用 memory/针对 下的短提示词。
-     记忆为空时直接失败 —— 宁可报错，也不要把空内容写进用户的 AGENTS.md / 记忆档案。
+     Cài đặt: mode = "full" dùng chỉ lệnh đầy đủ trong memory/; mode = "targeted" dùng
+     chỉ lệnh ngắn trong memory/targeted.
+     Bộ nhớ rỗng thì thất bại ngay — thà báo lỗi, còn hơn ghi nội dung rỗng vào
+     AGENTS.md / hồ sơ bộ nhớ của người dùng.
   */
   ipcMain.handle("tool:install", async (_e, targetId, mode) => {
     const installed = installedSnapshot().installed;
     if (!SCRIPTS[targetId]) {
-      return { ok: false, code: -1, timedOut: false, out: `未知的破甲目标：${targetId}`, installed };
+      return { ok: false, code: -1, timedOut: false, out: `Mục tiêu phá giáp không xác định: ${targetId}`, installed };
     }
     const useTargeted = mode === "targeted";
     const prompt = useTargeted ? targetedPrompt(targetId) : memoryPrompt();
     if (!prompt) {
       const text = useTargeted
-        ? `没有可用的针对提示词：请在 ${p(MEMORY_DIR, "针对")} 下放 ${targetId}.md 或 默认.md`
-        : `记忆文件为空：请先把提示词粘进 ${p(MEMORY_DIR)} 下的 .md 文件，再点安装。`;
-      send("tool:status", { label: "指令文件为空", state: "idle" });
-      send("tool:log", { label: "安装已中止", text: text + "\n" });
+        ? `Không có chỉ lệnh nhắm mục tiêu khả dụng: hãy đặt ${targetId}.md hoặc default.md vào ${p(MEMORY_DIR, "targeted")}`
+        : `File bộ nhớ đang rỗng: hãy dán chỉ lệnh vào file .md trong ${p(MEMORY_DIR)} rồi bấm cài đặt.`;
+      send("tool:status", { label: "File chỉ lệnh đang rỗng", state: "idle" });
+      send("tool:log", { label: "Đã hủy cài đặt", text: text + "\n" });
       return { ok: false, code: -1, timedOut: false, out: text, error: text, installed };
     }
-    const label = `安装 ${targetId}（${useTargeted ? "针对" : "全量"}）`;
+    const label = `Cài đặt ${targetId} (${useTargeted ? "nhắm mục tiêu" : "toàn bộ"})`;
     const res = await runPowerShell(installArgs(targetId, prompt.path), label, INSTALL_TIMEOUT);
     if (res.ok) {
       const st = loadState();
       st.installed[targetId] = prompt.name;
       saveState({ installed: st.installed });
     }
-    // 回读校验：退出码 0 不代表内容真的写进去了（文件被占用、路径变更都可能假成功）
+    // Xác minh đọc lại: exit code 0 không có nghĩa nội dung đã ghi thật (file bị khóa, đổi đường dẫn đều có thể giả thành công)
     const verify = res.ok ? verifyInstalled(targetId) : null;
     return {
       ...res,
@@ -944,79 +986,115 @@ function registerIpc() {
   });
 
   ipcMain.handle("tool:uninstall", async (_e, targetId) => {
-    const res = await runPowerShell(uninstallArgs(targetId), `卸载 ${targetId}`, UNINSTALL_TIMEOUT);
+    const res = await runPowerShell(uninstallArgs(targetId), `Gỡ cài đặt ${targetId}`, UNINSTALL_TIMEOUT);
     if (res.ok) {
       const st = loadState();
       delete st.installed[targetId];
       saveState({ installed: st.installed });
     }
 
-    // 兜底清扫：**不依赖 install*.ps1 的卸载结果**，无条件执行。
+    // Quét dọn dự phòng: không phụ thuộc kết quả gỡ của install*.ps1, chạy vô điều kiện.
     //
-    // install*.ps1 的卸载靠 <Home>\managed-prompts\install-state.json 记录该删哪些提示词。
-    // state 一旦不在了（被清理工具删过、用户手工删过、上次卸载删掉了），提示词就留在盘上
-    // 没人管 —— 实测本机 5 个提示词 + 几个 .mdc 就是这么残留的。
+    // Việc gỡ của install*.ps1 dựa vào <Home>\managed-prompts\install-state.json để biết
+    // cần xóa những chỉ lệnh nào. Một khi state không còn (bị công cụ dọn xóa, người dùng
+    // xóa tay, lần gỡ trước xóa mất), chỉ lệnh sẽ nằm trên đĩa không ai quản — thực tế 5
+    // chỉ lệnh + vài .mdc trên máy này sót lại chính là vậy.
     //
-    // 而且卸载脚本自己也可能失败（文件被占用、权限不足、脚本报错）。早期写法把这一步
-    // 放在 `if (res.ok)` 里面，于是「卸载脚本失败 ⇒ 兜底也不跑 ⇒ 提示词原样留着」——
-    // 偏偏那正是最需要兜底的时候。「点卸载 = 提示词清干净」是硬要求，所以移到这里。
+    // Hơn nữa bản thân script gỡ cũng có thể thất bại (file bị khóa, thiếu quyền, script lỗi).
+    // Cách viết sớm đưa bước này vào trong `if (res.ok)`, nên "script gỡ lỗi ⇒ dự phòng cũng
+    // không chạy ⇒ chỉ lệnh nằm nguyên" — mà đó lại chính là lúc cần dự phòng nhất.
+    // "Bấm gỡ = chỉ lệnh sạch hết" là yêu cầu cứng, nên chuyển ra đây.
     //
-    // 这一步按注入点和副产物直接扫，只清提示词，用户的 AGENTS.md / CLAUDE.md /
-    // config.toml / 自己的备份一律不动（详见脚本头部注释）。
+    // Bước này quét trực tiếp theo điểm inject và sản phẩm phụ, chỉ dọn chỉ lệnh;
+    // AGENTS.md / CLAUDE.md / config.toml / backup của người dùng đều không đụng
+    // (chi tiết xem comment đầu script).
     const sweep = await runPowerShell(
       clearPromptsArgs(targetId),
-      `清理 ${targetId} 提示词残留`,
+      `Dọn chỉ lệnh còn sót của ${targetId}`,
       UNINSTALL_TIMEOUT,
     );
     res.out = (res.out || "") + "\n" + (sweep.out || "");
     if (!sweep.ok) {
       res.ok = false;
-      res.error = sweep.error || "提示词残留清理失败";
+      res.error = sweep.error || "Dọn chỉ lệnh còn sót thất bại";
     }
 
-    // 深度补丁：卸载时默认一并还原，把客户端打包文件恢复到打补丁之前。
-    // 客户端正在运行时文件被占用，还原会失败——只记录，不改变卸载结果。
+    // Bản vá sâu: khi gỡ mặc định khôi phục luôn, trả file đóng gói của client về trước khi vá.
+    // Client đang chạy thì file bị khóa, khôi phục sẽ thất bại — chỉ ghi nhận, không đổi kết quả gỡ.
     let patchNote = "";
     try {
       const entry = patcher.patchTable().find((e) => e.client === targetId);
       if (entry && patcher.status(entry).backup) {
         const pr = patcher.revert(entry);
-        patchNote = `已还原强化补丁：${pr.file}`;
+        patchNote = `Đã khôi phục bản vá tăng cường: ${pr.file}`;
       }
     } catch (e) {
-      patchNote = `强化补丁还原失败：${String((e && e.message) || e)}`;
+      patchNote = `Khôi phục bản vá tăng cường thất bại: ${String((e && e.message) || e)}`;
     }
     if (patchNote) res.out = (res.out || "") + "\n" + patchNote + "\n";
 
     return { ...res, patchNote, installed: installedSnapshot().installed };
   });
 
-  // 装回原始记忆：把该目标的注入内容还原成原版，技能库保留。
+  // khôi phục bộ nhớ nguyên bản: trả nội dung inject của mục tiêu về bản gốc, giữ thư viện kỹ năng.
   //
-  // 这里**不跑** clearPromptsArgs 兜底清扫 —— 那个脚本连技能树一起清（它的职责是卸载后的
-  // 零残留），跟「只想换回原版」正好相反。注入内容本身也不需要它兜底：本 handler 与卸载
-  // 走同一段还原逻辑，各注入点（AGENTS.md / CLAUDE.md / config.toml / 记忆档案）都在里面处理掉了。
+  // Ở đây không chạy quét dọn dự phòng clearPromptsArgs — script đó dọn cả cây kỹ năng
+  // (trách nhiệm của nó là sạch tuyệt đối sau khi gỡ), ngược hẳn với "chỉ muốn đổi về bản gốc".
+  // Bản thân nội dung inject cũng không cần dự phòng: handler này và gỡ cài đặt dùng chung
+  // một logic khôi phục, mọi điểm inject (AGENTS.md / CLAUDE.md / config.toml / hồ sơ bộ nhớ)
+  // đều được xử lý trong đó.
   ipcMain.handle("tool:restoreMemory", async (_e, targetId) => {
     if (!SCRIPTS[targetId]) {
       return {
         ok: false,
         code: -1,
         timedOut: false,
-        out: `未知的破甲目标：${targetId}`,
+        out: `Mục tiêu phá giáp không xác định: ${targetId}`,
         installed: installedSnapshot().installed,
       };
     }
     const res = await runPowerShell(
       restoreMemoryArgs(targetId),
-      `装回 ${targetId} 原始记忆`,
+      `Khôi phục bộ nhớ nguyên bản ${targetId}`,
       UNINSTALL_TIMEOUT,
     );
-    // 不动 installed 记录：技能库还在，工具仍处于已安装状态 ——
-    // 想彻底回到安装前用「卸载」，这个按钮只负责把记忆换回来。
+    // Không đụng bản ghi installed: thư viện kỹ năng vẫn còn, công cụ vẫn ở trạng thái đã cài —
+    // muốn về hẳn trước khi cài thì dùng "gỡ cài đặt", nút này chỉ chịu trách nhiệm đổi bộ nhớ về.
     return { ...res, installed: installedSnapshot().installed };
   });
 
   ipcMain.handle("tool:restartCodex", async () => {
+    if (IS_MAC) {
+      // macOS: kết thúc tiến trình ChatGPT / codex rồi dùng open khởi động lại ChatGPT.app (Codex bản desktop).
+      // Hợp đồng output giống nhánh Windows: thành công thì có prefix launched:.
+      const cmd =
+        'pkill -x ChatGPT 2>/dev/null; pkill -x codex 2>/dev/null; sleep 1.2; ' +
+        'APP=""; ' +
+        'for a in "/Applications/ChatGPT.app" "$HOME/Applications/ChatGPT.app" "/Applications/Codex.app"; do ' +
+        '  [ -d "$a" ] && APP="$a" && break; ' +
+        'done; ' +
+        'if [ -z "$APP" ]; then echo no-app; exit 0; fi; ' +
+        'open "$APP"; ' +
+        'for i in $(seq 1 20); do sleep 0.5; pgrep -x ChatGPT >/dev/null 2>&1 && break; pgrep -x Codex >/dev/null 2>&1 && break; done; ' +
+        'echo "launched:$APP procs:$(pgrep -x ChatGPT 2>/dev/null | wc -l | tr -d \' \')"';
+      return new Promise((resolve) => {
+        const sh = spawn("/bin/bash", ["-c", cmd]);
+        let out = "";
+        sh.stdout.on("data", (b) => { out += b.toString("utf8"); });
+        sh.stderr.on("data", (b) => { out += b.toString("utf8"); });
+        sh.on("close", (code) => {
+          const text = out.trim();
+          const launched = /^launched:/m.test(text);
+          resolve({
+            ok: code === 0 && launched,
+            code: code == null ? -1 : code,
+            out: text,
+            error: launched ? undefined : text || "Không tìm thấy ứng dụng ChatGPT/Codex (không có .app tương ứng trong /Applications)",
+          });
+        });
+        sh.on("error", (e) => resolve({ ok: false, code: -1, out, error: String(e && e.message) }));
+      });
+    }
     const cmd =
       "$ErrorActionPreference = 'SilentlyContinue'; " +
       "$appId = (Get-StartApps | Where-Object { $_.AppID -like 'OpenAI.Codex*' } | Select-Object -First 1 -ExpandProperty AppID); " +
@@ -1026,17 +1104,17 @@ function registerIpc() {
       "$cx | Stop-Process -Force; " +
       "Start-Sleep -Milliseconds 1200; " +
       "if (-not $appId) { Write-Output 'no-appid'; exit 0 } " +
-      // 直接 Start-Process shell:AppsFolder 拉起；多套一层 explorer.exe -ArgumentList 实测不可靠
+      // Khởi động thẳng bằng Start-Process shell:AppsFolder; bọc thêm một lớp explorer.exe -ArgumentList thực tế không ổn định
       "Start-Process ('shell:AppsFolder\\' + $appId); " +
-      // 等应用真起来再回话，避免「命令发出去了但其实没启动」也算成功
+      // Đợi ứng dụng thực sự dậy rồi mới trả lời, tránh "lệnh gửi rồi mà chưa dậy" cũng tính là thành công
       "for ($i = 0; $i -lt 20; $i++) { Start-Sleep -Milliseconds 500; if (@(Get-Process ChatGPT).Count -gt 0) { break } } " +
       "Write-Output ('launched:' + $appId + ' procs:' + @(Get-Process ChatGPT).Count)";
     return new Promise((resolve) => {
       /*
-        这里不能带 detached: true。Windows 上 detached 走 DETACHED_PROCESS，
-        powershell 失去控制台后会在 ~100ms 内直接退出、命令一行都不执行
-        （实测：带 detached 时 stdout 为空、94ms 退出；去掉后 900ms 正常返回），
-        表现就是点「重启 Codex」毫无反应。父进程 await close 即可，无需 detach。
+        Ở đây không được đặt detached: true. Trên Windows detached đi qua DETACHED_PROCESS,
+        powershell mất console sẽ thoát trong ~100ms, không chạy một dòng lệnh nào
+        (thực nghiệm: có detached thì stdout rỗng, thoát sau 94ms; bỏ ra thì 900ms trả về bình thường),
+        biểu hiện là bấm "Khởi động lại Codex" không phản ứng gì. Tiến trình cha await close là đủ, không cần detach.
       */
       const ps = spawn("powershell.exe", ["-NoProfile", "-Command", cmd], { windowsHide: true });
       let out = "";
@@ -1054,8 +1132,8 @@ function registerIpc() {
           ok: code === 0 && launched,
           code: code == null ? -1 : code,
           out: text,
-          // 没找到 AppID 时给一句能看懂的话，而不是把失败也报成「重启指令已发送」
-          error: launched ? undefined : text || "未找到 Codex 应用（Get-StartApps 无 OpenAI.Codex* 条目）",
+          // Khi không tìm thấy AppID thì cho một câu dễ hiểu, thay vì báo cả thất bại thành "lệnh khởi động lại đã gửi"
+          error: launched ? undefined : text || "Không tìm thấy ứng dụng Codex (Get-StartApps không có mục OpenAI.Codex*)",
         });
       });
       ps.on("error", (e) => resolve({ ok: false, code: -1, out, error: String(e && e.message) }));
@@ -1074,15 +1152,15 @@ function registerIpc() {
 
   ipcMain.handle("tool:openQQ", async (_e, url) => {
     if (typeof url !== "string" || !/^(https?:|mqqapi:|tencent:)/i.test(url)) {
-      console.log("[openQQ] 拒绝非 http(s) 链接:", url);
+      console.log("[openQQ] từ chối link không phải http(s):", url);
       return { ok: false, error: "invalid url" };
     }
     try {
       await shell.openExternal(url);
-      console.log("[openQQ] 已用系统浏览器打开:", url.slice(0, 60) + "…");
+      console.log("[openQQ] đã mở bằng trình duyệt hệ thống:", url.slice(0, 60) + "…");
       return { ok: true };
     } catch (e) {
-      console.log("[openQQ] 打开失败:", String(e && e.message));
+      console.log("[openQQ] mở thất bại:", String(e && e.message));
       return { ok: false, error: String(e && e.message) };
     }
   });
@@ -1101,7 +1179,7 @@ function registerIpc() {
   });
 }
 
-// ---------- 窗口 ----------
+// ---------- Cửa sổ ----------
 
 function createWindow() {
   win = new BrowserWindow({
@@ -1112,13 +1190,17 @@ function createWindow() {
     show: false,
     frame: false,
     roundedCorners: true,
+    // macOS: giữ vùng title bar inset chứa nút đèn giao thông, vùng kéo của thanh trên tránh nút;
+    // Windows vẫn để DWM bo góc, giao diện tự vẽ title bar.
+    titleBarStyle: IS_MAC ? "hiddenInset" : undefined,
     backgroundColor: "#0d0f12",
     title: APP_NAME,
-    // 开发模式（electron .）默认套 Electron 图标；显式指定后任务栏/窗口标题栏才显示自己的
+    // Chế độ dev (electron .) mặc định dùng icon Electron; chỉ định rõ thì taskbar/title bar mới hiện icon riêng
     icon: path.join(__dirname, "..", "build", "icon-256.png"),
     /*
-      无边框窗口：标题栏由界面自绘（顶栏即拖拽区），圆角交给 Windows 11 的
-      DWM 处理——比 transparent+CSS 圆角稳得多，透明窗口在 Windows 上不能缩放。
+      Cửa sổ không viền: title bar do giao diện tự vẽ (thanh trên chính là vùng kéo), góc bo
+      giao cho DWM của Windows 11 — ổn định hơn nhiều so với transparent + bo góc CSS,
+      cửa sổ trong suốt trên Windows không phóng to nhỏ lại được.
     */
     autoHideMenuBar: true,
     webPreferences: {
@@ -1130,9 +1212,10 @@ function createWindow() {
   });
 
   /*
-    显示窗口。只挂 ready-to-show 并不可靠：窗口以 show:false 创建时，若
-    Chromium 判定窗口被遮挡 / 未激活，首帧可能迟迟不画，ready-to-show 就
-    不触发，结果是进程活着但永远没有窗口。这里三重兜底。
+    Hiện cửa sổ. Chỉ gắn ready-to-show không đáng tin: cửa sổ tạo với show:false, nếu
+    Chromium phán định cửa sổ bị che / chưa kích hoạt, frame đầu có thể lâu không vẽ,
+    ready-to-show không kích hoạt, kết quả là tiến trình sống nhưng vĩnh viễn không có cửa sổ.
+    Ở đây có ba lớp dự phòng.
   */
   const showOnce = () => {
     if (win && !win.isDestroyed() && !win.isVisible()) win.show();
@@ -1141,14 +1224,14 @@ function createWindow() {
   win.webContents.once("did-finish-load", showOnce);
   setTimeout(showOnce, 1200);
 
-  // 默认加载构建产物；只有显式 HS_DEV=1 时才连 Vite 开发服务器。
+  // Mặc định nạp sản phẩm build; chỉ khi HS_DEV=1 rõ ràng mới nối tới Vite dev server.
   if (!app.isPackaged && process.env.HS_DEV) {
     win.loadURL("http://localhost:5273");
   } else {
     win.loadFile(path.join(__dirname, "..", "dist", "index.html"));
   }
 
-  // 关窗只收进托盘（与 Python 版一致）；真正退出走托盘菜单或 app.quit()
+  // Đóng cửa sổ chỉ thu xuống tray (giống bản Python); thoát thật đi qua menu tray hoặc app.quit()
   win.on("close", (event) => {
     if (!quitting) {
       event.preventDefault();
@@ -1160,7 +1243,7 @@ function createWindow() {
     win = null;
   });
 
-  // 开发用：把渲染进程的 console / 未捕获异常转发到终端
+  // Dùng cho dev: chuyển console / ngoại lệ không bắt của renderer xuống terminal
   if (process.env.HS_CAPTURE || process.env.HS_DEBUG) {
     win.webContents.on("console-message", (_e, lvl, msg, line, src) => {
       console.log("[renderer:%s] %s (%s:%s)", lvl, msg, src, line);
@@ -1173,7 +1256,7 @@ function createWindow() {
     });
   }
 
-  // 开发用：HS_CAPTURE=<dir> 时逐页截图后退出，用于验收版式。
+  // Dùng cho dev: HS_CAPTURE=<dir> thì chụp từng trang rồi thoát, dùng để nghiệm thu bố cục.
   if (process.env.HS_CAPTURE) {
     win.webContents.once("did-finish-load", () => {
       captureAll(process.env.HS_CAPTURE).catch(() => app.quit());
@@ -1187,7 +1270,7 @@ function wait(ms) {
 
 async function captureAll(dir) {
   fs.mkdirSync(dir, { recursive: true });
-  // 新界面：顶部 Tab 切换 + 目标卡片抽屉
+  // Giao diện mới: chuyển Tab trên cùng + ngăn kéo thẻ mục tiêu
   const clickText = (t) =>
     `(() => {
       const want = ${JSON.stringify(t)};
@@ -1199,9 +1282,9 @@ async function captureAll(dir) {
     })()`;
   const shots = [
     ["01-targets", null],
-    // 记忆页顺带做一次写盘自检：读出来原样写回，内容不变但能验证 IPC 与文件权限
+    // Trang bộ nhớ nhân tiện tự kiểm tra ghi đĩa: đọc ra ghi lại nguyên trạng, nội dung không đổi nhưng kiểm được IPC và quyền file
     ["02-memory", `(async () => {
-      const b = [...document.querySelectorAll('[role="tab"],[role="button"],button')].find(x=>((x.innerText||x.textContent||'').trim()==='记忆'));
+      const b = [...document.querySelectorAll('[role="tab"],[role="button"],button')].find(x=>((x.innerText||x.textContent||'').trim()==='Ký ức'));
       if (!b) return 'no-tab';
       b.click();
       await new Promise((r) => setTimeout(r, 1200));
@@ -1209,9 +1292,9 @@ async function captureAll(dir) {
       const w = await window.hs.writeMemory(f.name, f.text);
       return 'memory-open|' + (w.ok ? 'write-ok|' + w.chars : 'write-fail|' + w.error);
     })()`],
-    ["03-about", clickText("关于")],
+    ["03-about", clickText("Giới thiệu")],
     ["06-skills", `(async () => {
-      const b = [...document.querySelectorAll('[role="tab"],button')].find(x=>((x.innerText||'').trim()==='技能'));
+      const b = [...document.querySelectorAll('[role="tab"],button')].find(x=>((x.innerText||'').trim()==='Kỹ năng'));
       if (!b) return 'no-tab';
       b.click();
       await new Promise((r) => setTimeout(r, 1200));
@@ -1222,34 +1305,34 @@ async function captureAll(dir) {
       if (!b) return 'no-tab';
       b.click();
       await new Promise((r) => setTimeout(r, 1500));
-      return document.body.innerText.includes('MCP 服务器') ? 'mcp-open' : 'mcp-not-rendered';
+      return document.body.innerText.includes('Máy chủ MCP') ? 'mcp-open' : 'mcp-not-rendered';
     })()`],
-    // 技能页顺带做一次增删自检：新建 → 写正文 → 删除，全程落在用户技能目录
+    // Trang kỹ năng nhân tiện tự kiểm tra thêm xóa: tạo mới → ghi nội dung → xóa, tất cả nằm trong thư mục kỹ năng người dùng
     ["08-skill-crud", `(async () => {
-      const c = await window.hs.skillsCreate('smoke-test', '自检用临时技能');
+      const c = await window.hs.skillsCreate('smoke-test', 'kỹ năng tạm dùng để tự kiểm tra');
       if (!c.ok) return 'create-fail|' + c.error;
-      const w = await window.hs.skillsWrite(c.id, '---\\nname: smoke-test\\ndescription: 自检\\n---\\n');
+      const w = await window.hs.skillsWrite(c.id, '---\\nname: smoke-test\\ndescription: tự kiểm tra\\n---\\n');
       const d = await window.hs.skillsDelete(c.id);
       return 'crud|' + (w.ok ? 'write-ok' : 'write-fail') + '|' + (d.ok ? 'delete-ok' : 'delete-fail');
     })()`],
     ["04-tutorial", `(async () => {
       const click = (t) => { const b=[...document.querySelectorAll('[role="tab"],[role="button"],button')].find(x=>((x.innerText||x.textContent||'').trim()===t)); if(b){b.click();return true} return false };
-      click('关于');
+      click('Giới thiệu');
       await new Promise((r) => setTimeout(r, 700));
-      if (!click('使用教程')) return 'no-tutorial-button';
+      if (!click('Hướng dẫn sử dụng')) return 'no-tutorial-button';
       return 'tutorial-open';
     })()`],
     ["05-drawer", `(async () => {
       const click = (t) => { const b=[...document.querySelectorAll('[role="tab"],button')].find(x=>((x.innerText||'').trim()===t)); if(b){b.click();return true} return false };
-      click('破甲目标');
+      click('Mục tiêu phá giáp');
       await new Promise((r) => setTimeout(r, 700));
-      const b = [...document.querySelectorAll('button')].find(x=>/^(管理|安装)$/.test((x.innerText||'').trim()));
+      const b = [...document.querySelectorAll('button')].find(x=>/^(Quản lý|Cài đặt)$/.test((x.innerText||'').trim()));
       if (!b) return 'no-button';
       b.click();
       return 'drawer-open';
     })()`],
   ];
-  // 截图前确保窗口真正可见并聚焦，否则 Chromium 会冻结 CSS 动画时间线
+  // Trước khi chụp đảm bảo cửa sổ thực sự hiện và được focus, nếu không Chromium sẽ đóng băng timeline animation CSS
   try {
     win.show();
     win.focus();
@@ -1301,13 +1384,13 @@ async function captureAll(dir) {
     })()`);
     console.log("[dom]", info);
   }
-  // 先同意免责声明，否则遮罩挡住后面的交互
+  // Trước tiên đồng ý miễn trừ trách nhiệm, nếu không lớp phủ che mất tương tác phía sau
   await win.webContents.executeJavaScript(
     'document.querySelector(".dialog .btn-primary")?.click(), true',
   );
   await wait(400);
 
-  // 开发用：HS_INSTALLTEST=<targetId> 时在界面上真点一次「安装」，把状态与日志抓回来
+  // Dùng cho dev: HS_INSTALLTEST=<targetId> thì bấm thật một lần "Cài đặt" trên giao diện, bắt lại trạng thái và log
   if (process.env.HS_INSTALLTEST) {
     const target = process.env.HS_INSTALLTEST;
     const navIdx = { codex: 0, zcode: 1, cursor: 2, opencode: 3, claude: 4, workbuddy: 5, dsh: 7 }[target];
@@ -1317,7 +1400,7 @@ async function captureAll(dir) {
       );
       await wait(600);
     }
-    // HS_PROMPTTEST=<版本名片段>：先选中对应版本，再点安装/卸载
+    // HS_PROMPTTEST=<mảnh tên phiên bản>: chọn phiên bản tương ứng trước, rồi bấm cài/gỡ
     if (process.env.HS_PROMPTTEST) {
       const picked = await win.webContents.executeJavaScript(`(() => {
         const want = ${JSON.stringify(process.env.HS_PROMPTTEST)};
@@ -1325,17 +1408,17 @@ async function captureAll(dir) {
         if (row) row.click();
         return !!row;
       })()`);
-      console.log("[installtest] 选中版本 " + process.env.HS_PROMPTTEST + " -> " + picked);
+      console.log("[installtest] đã chọn phiên bản " + process.env.HS_PROMPTTEST + " -> " + picked);
       await wait(400);
     }
     await win.webContents.executeJavaScript(`(() => {
       const btns = [...document.querySelectorAll(".app-inline-actions .btn")];
-      const btn = ${process.env.HS_UNINSTALLTEST ? 'btns.find((b) => /卸载/.test(b.textContent))' : 'btns.find((b) => /安装/.test(b.textContent) && !/卸载|重启/.test(b.textContent))'};
+      const btn = ${process.env.HS_UNINSTALLTEST ? 'btns.find((b) => /Gỡ cài đặt/.test(b.textContent))' : 'btns.find((b) => /Cài đặt/.test(b.textContent) && !/Gỡ cài đặt|Khởi động lại/.test(b.textContent))'};
       if (btn) btn.click();
       return !!btn;
     })()`);
 
-    // HS_CHOICETEST=<名称片段>：V5 双提示词弹框里选中那一份再确认（截图留证）
+    // HS_CHOICETEST=<mảnh tên>: chọn bản trong hộp thoại song chỉ lệnh V5 rồi xác nhận (chụp lại làm bằng chứng)
     if (process.env.HS_CHOICETEST) {
       await wait(700);
       const info = await win.webContents.executeJavaScript(`(() => {
@@ -1347,28 +1430,28 @@ async function captureAll(dir) {
           picked: !!row,
         });
       })()`);
-      console.log("[choicetest] 弹框选项 " + info);
+      console.log("[choicetest] lựa chọn hộp thoại " + info);
       const shot = await win.webContents.capturePage();
       fs.writeFileSync(path.join(dir, "v5-choice-dialog.png"), shot.toPNG());
       const confirmed = await win.webContents.executeJavaScript(`(() => {
         const ok = [...document.querySelectorAll(".overlay .app-inline-actions .btn")]
-          .find((b) => /^安装/.test(b.textContent.trim()));
+          .find((b) => /^Cài đặt/.test(b.textContent.trim()));
         if (ok) ok.click();
         return ok ? ok.textContent.trim() : false;
       })()`);
-      console.log("[choicetest] 确认 -> " + confirmed);
+      console.log("[choicetest] xác nhận -> " + confirmed);
     }
     await wait(25000);
     const state = await win.webContents.executeJavaScript(`(() => {
       const descs = [...document.querySelectorAll(".settings-card-description")];
       const badge = document.querySelector(".badge-success, .badge-neutral");
       const pre = document.querySelector(".app-pre");
-      const btn = [...document.querySelectorAll(".app-inline-actions .btn")].find((b) => /安装|执行中/.test(b.textContent));
+      const btn = [...document.querySelectorAll(".app-inline-actions .btn")].find((b) => /Cài đặt|Đang chạy/.test(b.textContent));
       return JSON.stringify({
-        status: descs.length ? descs[descs.length - 1].textContent.trim().slice(0, 200) : "(无)",
-        badge: badge ? badge.textContent.trim().slice(0, 40) : "(无)",
-        button: btn ? btn.textContent.trim() : "(无)",
-        log: pre ? pre.textContent.trim().slice(-500) : "(无日志)",
+        status: descs.length ? descs[descs.length - 1].textContent.trim().slice(0, 200) : "(trống)",
+        badge: badge ? badge.textContent.trim().slice(0, 40) : "(trống)",
+        button: btn ? btn.textContent.trim() : "(trống)",
+        log: pre ? pre.textContent.trim().slice(-500) : "(không có log)",
       });
     })()`);
     console.log("[installtest] " + target + " -> " + state);
@@ -1378,7 +1461,7 @@ async function captureAll(dir) {
     if (js) {
       const hit = await win.webContents.executeJavaScript(js);
       console.log("[shot]", name, "->", hit);
-      // 页面重（技能列表 / 教程长文）时 450ms 会抓到上一页，留够渲染时间
+      // Khi trang nặng (danh sách kỹ năng / bài tutorial dài) 450ms sẽ chụp được trang trước, để đủ thời gian render
       await wait(1200);
     }
     const img = await win.webContents.capturePage();
@@ -1387,7 +1470,7 @@ async function captureAll(dir) {
   app.quit();
 }
 
-/** 显示窗口；若之前已被销毁则重建。托盘点击、菜单、第二实例都走这里。 */
+/** Hiện cửa sổ; nếu trước đó đã bị hủy thì tạo lại. Click tray, menu, instance thứ hai đều đi qua đây. */
 function showWindow() {
   if (!win || win.isDestroyed()) {
     createWindow();
@@ -1399,7 +1482,7 @@ function showWindow() {
 }
 
 function makeTrayIcon() {
-  // 与安装包图标同一张图；打包后在 resources/icon.png，开发时在 build/
+  // Cùng một ảnh với icon bộ cài; sau khi đóng gói ở resources/icon.png, khi dev ở build/
   const candidates = [
     path.join(process.resourcesPath || "", "icon.png"),
     path.join(__dirname, "..", "build", "icon-256.png"),
@@ -1411,7 +1494,7 @@ function makeTrayIcon() {
         if (!img.isEmpty()) return img;
       }
     } catch {
-      /* 落到下面的兜底 */
+      /* rơi xuống fallback bên dưới */
     }
   }
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32">
@@ -1429,9 +1512,9 @@ function setupTray() {
     tray.setToolTip(APP_NAME);
     tray.setContextMenu(
       Menu.buildFromTemplate([
-        { label: "打开主面板", click: () => showWindow() },
+        { label: "Mở bảng điều khiển chính", click: () => showWindow() },
         { type: "separator" },
-        { label: "退出程序", click: () => app.quit() },
+        { label: "Thoát chương trình", click: () => app.quit() },
       ]),
     );
     tray.on("click", () => showWindow());
@@ -1440,7 +1523,7 @@ function setupTray() {
   }
 }
 
-// ---------- 生命周期 ----------
+// ---------- Vòng đời ----------
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -1450,15 +1533,15 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.whenReady().then(() => {
-    // Windows 任务栏按 AppUserModelID 归组；开发模式不设就会显示成 Electron
-    if (!app.isPackaged) app.setAppUserModelId("com.zerox.desktop");
+    // Taskbar Windows gom nhóm theo AppUserModelID; chế độ dev không đặt sẽ hiện thành Electron
+    if (!app.isPackaged && !IS_MAC) app.setAppUserModelId("com.zerox.desktop");
     registerIpc();
     createWindow();
     setupTray();
   });
 
   app.on("window-all-closed", () => {
-    // 托盘常驻：关掉窗口不退出应用
+    // Tray thường trực: đóng cửa sổ không thoát ứng dụng
     if (!tray) app.quit();
   });
 

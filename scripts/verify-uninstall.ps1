@@ -1,19 +1,19 @@
 ﻿# =============================================================================
-#  ZERO-X破甲 - 卸载残留检测
+#  ZERO-X ArmorBreak - Phát hiện residue sau gỡ
 #
-#  用法：
+#  Cách dùng:
 #    powershell -NoProfile -ExecutionPolicy Bypass -File scripts\verify-uninstall.ps1
 #    powershell ... -File scripts\verify-uninstall.ps1 -InstallDir 'E:\hs-test'
 #
-#  退出码：0 = 无残留；1 = 发现残留（逐条列出）。
-#  本脚本只读，不删除任何东西。清理用 scripts\purge-residue.ps1。
+#  Mã thoát: 0 = không residue; 1 = phát hiện residue (liệt kê từng mục).
+#  Script này chỉ đọc, không xóa gì. Dọn dùng scripts\purge-residue.ps1.
 #
-#  机器上本来就装着别的副本时，那些副本也会被列出来。做「装一次再卸掉」的
-#  对比验收时，用 -OutFile 各存一份再 diff，只有新增的行才算这次卸载的残留：
+#  Máy vốn đã cài bản khác thì mấy bản đó cũng bị liệt kê. Khi nghiệm thu so sánh "cài một lần rồi gỡ",
+#  dùng -OutFile lưu mỗi bên một bản rồi diff, chỉ dòng mới thêm mới tính là residue của lần gỡ này:
 #    ... -File scripts\verify-uninstall.ps1 -OutFile before.txt
-#    （安装 -> 运行 -> 卸载）
+#    (cài -> chạy -> gỡ)
 #    ... -File scripts\verify-uninstall.ps1 -OutFile after.txt
-#    git diff --no-index before.txt after.txt   # 期望：无输出
+#    git diff --no-index before.txt after.txt   # Kỳ vọng: không có output
 # =============================================================================
 [CmdletBinding()]
 param(
@@ -29,8 +29,8 @@ function Add-Residue([string]$kind, [string]$path) {
   $script:residue.Add(("[{0}] {1}" -f $kind, $path))
 }
 
-# Codex 配置目录的全部候选位置。不能只认 ~/.codex：用户可能把 CODEX_HOME 指到别的盘，
-# 也可能迁移过数据目录（旧位置还留着状态文件）。检测要把候选位置都过一遍。
+# Tất cả vị trí ứng viên của thư mục cấu hình Codex. Không được chỉ nhận ~/.codex: người dùng có thể trỏ CODEX_HOME sang ổ khác,
+# cũng có thể từng di chuyển thư mục dữ liệu (vị trí cũ còn sót file trạng thái). Phát hiện phải duyệt hết vị trí ứng viên.
 function Get-CodexHomes {
   $list = New-Object System.Collections.Generic.List[string]
   if ($env:CODEX_HOME) { $list.Add($env:CODEX_HOME) }
@@ -45,10 +45,10 @@ function Get-CodexHomes {
   return ($list | Select-Object -Unique)
 }
 
-# 名称匹配必须精确：用「包含ZERO-X/破甲」扫用户磁盘会误伤，
-# 例如 C:\Users\...\AppData\Roaming\gpt5.6-...-gemini破甲越狱 只是碰巧含「破甲」二字。
-#   zerox-free / -pro / -desktop  <- 打包后 package.json 的 name（userData 目录名）
-#   ZERO-X破甲 / ZERO-X破甲 Pro     <- productName（安装目录名、快捷方式名）
+# Khớp tên phải chính xác: dùng "chứa ZERO-X/破甲" quét đĩa người dùng sẽ trúng phải,
+# ví dụ C:\Users\...\AppData\Roaming\gpt5.6-...-gemini破甲越狱 chỉ tình cờ chứa chữ "破甲".
+#   zerox-free / -pro / -desktop  <- name trong package.json sau đóng gói (tên thư mục userData)
+#   ZERO-X破甲 / ZERO-X破甲 Pro     <- productName (tên thư mục cài, tên shortcut)
 $exactNames = @(
   'zerox-free', 'zerox-pro', 'zerox-desktop',
   'zerox-free-updater', 'zerox-pro-updater', 'zerox-desktop-updater',
@@ -62,28 +62,28 @@ function Test-Ours([string]$name) {
 }
 $displayPattern = '^(ZERO-X破甲|zerox-(free|pro|desktop))(\s.*)?$'
 
-Write-Host '=== 1. 安装目录 ===' -ForegroundColor Cyan
+Write-Host '=== 1. Thư mục cài ===' -ForegroundColor Cyan
 if ($InstallDir) {
-  if (Test-Path -LiteralPath $InstallDir) { Add-Residue '安装目录' $InstallDir }
+  if (Test-Path -LiteralPath $InstallDir) { Add-Residue 'Thư mục cài' $InstallDir }
   Write-Host ("  {0} -> {1}" -f $InstallDir, (Test-Path -LiteralPath $InstallDir))
 } else {
-  Write-Host '  （未指定 -InstallDir，跳过）'
+  Write-Host '  (Không chỉ định -InstallDir, bỏ qua)'
 }
 
-Write-Host '=== 2. 进程 ===' -ForegroundColor Cyan
+Write-Host '=== 2. Tiến trình ===' -ForegroundColor Cyan
 Get-Process | Where-Object { $_.ProcessName -match 'zerox|ZERO-X破甲' } | ForEach-Object {
-  Add-Residue '进程' ("{0} (PID {1})" -f $_.ProcessName, $_.Id)
+  Add-Residue 'Tiến trình' ("{0} (PID {1})" -f $_.ProcessName, $_.Id)
 }
 
 Write-Host '=== 3. %APPDATA% / %LOCALAPPDATA% ===' -ForegroundColor Cyan
 foreach ($root in @($env:APPDATA, $env:LOCALAPPDATA, (Join-Path $env:LOCALAPPDATA 'Programs'))) {
   if (-not (Test-Path -LiteralPath $root)) { continue }
   Get-ChildItem -LiteralPath $root -Directory | Where-Object { Test-Ours $_.Name } | ForEach-Object {
-    Add-Residue '数据目录' $_.FullName
+  Add-Residue 'Thư mục dữ liệu' $_.FullName
   }
 }
 
-Write-Host '=== 4. 注册表卸载项（HKCU / HKLM） ===' -ForegroundColor Cyan
+Write-Host '=== 4. Mục gỡ registry (HKCU / HKLM) ===' -ForegroundColor Cyan
 $uninstallRoots = @(
   'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall',
   'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall',
@@ -96,24 +96,24 @@ foreach ($root in $uninstallRoots) {
       $target = $p.UninstallString
       $alive = $false
       if ($target -match '"([^"]+)"') { $alive = Test-Path -LiteralPath $Matches[1] }
-      Add-Residue '注册表卸载项' ("{0} | DisplayName={1} | UninstallString={2} | 卸载器存在={3}" -f $_.PSPath, $p.DisplayName, $target, $alive)
+    Add-Residue 'Mục gỡ registry' ("{0} | DisplayName={1} | UninstallString={2} | Bộ gỡ tồn tại={3}" -f $_.PSPath, $p.DisplayName, $target, $alive)
     }
   }
 }
 
-Write-Host '=== 5. 其它注册表痕迹 ===' -ForegroundColor Cyan
+Write-Host '=== 5. Dấu vết registry khác ===' -ForegroundColor Cyan
 foreach ($k in @('HKCU:\Software\Classes\AppUserModelId', 'HKCU:\Software\Classes', 'HKCU:\Software')) {
   Get-ChildItem $k | Where-Object { $_.PSChildName -match '^com\.zerox\.' } | ForEach-Object {
-    Add-Residue '注册表键' $_.Name
+  Add-Residue 'Khóa registry' $_.Name
   }
 }
 foreach ($k in @(
     'HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\ZERO-X破甲.exe',
     'HKLM:\Software\Microsoft\Windows\CurrentVersion\App Paths\ZERO-X破甲.exe')) {
-  if (Test-Path $k) { Add-Residue '注册表键' $k }
+  if (Test-Path $k) { Add-Residue 'Khóa registry' $k }
 }
 
-Write-Host '=== 6. 快捷方式 ===' -ForegroundColor Cyan
+Write-Host '=== 6. Shortcut ===' -ForegroundColor Cyan
 $lnkRoots = @(
   (Join-Path $env:USERPROFILE 'Desktop'),
   (Join-Path $env:PUBLIC 'Desktop'),
@@ -122,52 +122,52 @@ $lnkRoots = @(
 )
 foreach ($r in $lnkRoots) {
   Get-ChildItem -LiteralPath $r -Recurse -Force | Where-Object { Test-Ours $_.Name } | ForEach-Object {
-    Add-Residue '快捷方式' $_.FullName
+  Add-Residue 'Shortcut' $_.FullName
   }
 }
 
-Write-Host '=== 6.5 electron-builder 安装键 HKCU\Software\<GUID> ===' -ForegroundColor Cyan
+Write-Host '=== 6.5 Khóa cài electron-builder HKCU\Software\<GUID> ===' -ForegroundColor Cyan
 Get-ChildItem 'HKCU:\Software' | Where-Object { $_.PSChildName -match '^[0-9a-fA-F-]{36}$' } | ForEach-Object {
   $sn = (Get-ItemProperty $_.PSPath).ShortcutName
-  if ($sn -and $sn -match $displayPattern) { Add-Residue '安装键' ("{0} | ShortcutName={1} | InstallLocation={2}" -f $_.Name, $sn, (Get-ItemProperty $_.PSPath).InstallLocation) }
+  if ($sn -and $sn -match $displayPattern) { Add-Residue 'Khóa cài' ("{0} | ShortcutName={1} | InstallLocation={2}" -f $_.Name, $sn, (Get-ItemProperty $_.PSPath).InstallLocation) }
 }
 
-Write-Host '=== 7. 工具自身状态文件（Codex 数据目录） ===' -ForegroundColor Cyan
-# Codex 的数据目录可能在别的盘（CODEX_HOME 或迁移过），候选位置都查一遍
+Write-Host '=== 7. File trạng thái của chính công cụ (thư mục dữ liệu Codex) ===' -ForegroundColor Cyan
+# Thư mục dữ liệu Codex có thể ở ổ khác (CODEX_HOME hoặc từng di chuyển), tra hết vị trí ứng viên
 foreach ($codexHome in Get-CodexHomes) {
   foreach ($f in @('fj_desktop_state.json', 'fj_settings.json')) {
     $p = Join-Path $codexHome $f
-    if (Test-Path -LiteralPath $p) { Add-Residue '状态文件' $p }
+  if (Test-Path -LiteralPath $p) { Add-Residue 'File trạng thái' $p }
   }
 }
-Write-Host '  注：~/.codex 下其余内容属于 Codex CLI 本体，不属于本工具，不计入残留。'
+Write-Host '  Lưu ý: nội dung còn lại dưới ~/.codex thuộc thân Codex CLI, không thuộc công cụ này, không tính residue.'
 
-Write-Host '=== 8. 注入提示词残留 ===' -ForegroundColor Cyan
-# 这一节才是「卸载干净」的真正验收面：上面 1-7 查的是程序自身的痕迹，
-# 这里查的是「提示词还会不会被 AI 工具读到」—— 主文件、注入块、备份副本、随附包、技能树都在内。
-# 判定逻辑不在这里重复实现：直接调 clear-injected-prompts.ps1 的 -ListOnly，
-# 保证「什么算提示词」全项目只有一处定义，不会两套结论打架。
+Write-Host '=== 8. Residue chỉ lệnh tiêm ===' -ForegroundColor Cyan
+# Mục này mới là mặt nghiệm thu thật của "gỡ sạch": 1-7 ở trên tra dấu vết của bản thân chương trình,
+# ở đây tra "chỉ lệnh còn bị công cụ AI đọc không" — tệp chính, khối tiêm, bản sao backup, gói kèm, cây kỹ năng đều gồm.
+# Logic phán không viết lại ở đây: gọi thẳng -ListOnly của clear-injected-prompts.ps1,
+# đảm bảo "gì tính là chỉ lệnh" cả dự án chỉ một chỗ định nghĩa, không hai kết luận đánh nhau.
 $clearScript = Join-Path $PSScriptRoot 'clear-injected-prompts.ps1'
 if (-not (Test-Path -LiteralPath $clearScript)) {
-  Write-Host '  （未找到 clear-injected-prompts.ps1，跳过这一节）' -ForegroundColor Yellow
+  Write-Host '  (Không thấy clear-injected-prompts.ps1, bỏ qua mục này)' -ForegroundColor Yellow
 } else {
-  Write-Host '  扫描中（WorkBuddy state 缺失时会限深扫盘，可能较慢）...'
+  Write-Host '  Đang quét (thiếu state WorkBuddy sẽ quét ổ giới hạn độ sâu, có thể chậm)...'
   $hits = @(& powershell -NoProfile -ExecutionPolicy Bypass -File $clearScript -ListOnly 2>$null |
             Where-Object { $_ -and (Test-Path -LiteralPath ([string]$_)) })
-  foreach ($h in $hits) { Add-Residue '提示词' ([string]$h) }
-  Write-Host ("  发现 {0} 处提示词残留" -f $hits.Count)
+  foreach ($h in $hits) { Add-Residue 'Chỉ lệnh' ([string]$h) }
+  Write-Host ("  Phát hiện {0} chỗ residue chỉ lệnh" -f $hits.Count)
 }
 
 Write-Host ''
 if ($OutFile) {
   $residue | Set-Content -LiteralPath $OutFile -Encoding UTF8
-  Write-Host ("残留清单已写入 {0}（{1} 条）" -f $OutFile, $residue.Count)
+  Write-Host ("Đã ghi danh sách residue vào {0} ({1} mục)" -f $OutFile, $residue.Count)
 }
 
 if ($residue.Count -eq 0) {
-  Write-Host '结果：无残留，卸载干净。' -ForegroundColor Green
+  Write-Host 'Kết quả: không residue, gỡ sạch.' -ForegroundColor Green
   exit 0
 }
-Write-Host ("结果：发现 {0} 处残留 ——" -f $residue.Count) -ForegroundColor Red
+Write-Host ("Kết quả: phát hiện {0} chỗ residue ——" -f $residue.Count) -ForegroundColor Red
 $residue | ForEach-Object { Write-Host ("  " + $_) }
 exit 1

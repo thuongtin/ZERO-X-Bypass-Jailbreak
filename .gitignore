@@ -1,19 +1,19 @@
-# 依赖与构建产物
+# Phụ thuộc và sản phẩm build
 node_modules/
 dist/
 release/
 .electron-builder.*.json
 *.blockmap
 
-# 随包第三方测试夹具（含一把上游公开测试私钥）与部署时生成的配置：
-# 不入库，避免推仓库时被 GitHub secret scanning / push protection 拦下
+# Fixture test bên thứ ba kèm theo gói (gồm một private key test công khai của upstream) và config sinh ra khi deploy:
+# không đưa vào repo, tránh bị GitHub secret scanning / push protection chặn khi đẩy repo
 seep-kit/
 shots*/
 seep-kit/Tool/mcp/Tool/safe/playwright-mcp/tests/testserver/*.pem
 seep-kit/opencode.jsonc
 seep-kit/setup/cordis.generated.yml
 
-# 运行时产物
+# Sản phẩm runtime
 logs/
 *.log
 install-state.json
@@ -21,7 +21,7 @@ memory.json
 .env
 .env.local
 
-# 旧版 Python 工具遗留
+# Dấu vết còn lại của tool Python bản cũ
 __pycache__/
 *.py[cod]
 .venv/
@@ -30,7 +30,7 @@ env/
 build_log*.txt
 dist_nuitka/
 
-# 备份
+# Bản sao lưu
 *.bak
 *.bak2
 *.spec.bak
@@ -47,5 +47,5 @@ dist_nuitka/
 Thumbs.db
 desktop.ini
 
-# 截图验收临时目录
+# Thư mục tạm chụp màn hình nghiệm thu
 docs-capture*/

@@ -1,489 +1,511 @@
-# ZERO-X破甲 - AI 客户端破甲 / 免杀 / Shellcode / 渗透 / 逆向 指令注入工具
+# ZERO-X ArmorBreak - Công cụ tiêm chỉ lệnh cho AI client: phá giáp / né phát hiện / Shellcode / penetrated / ngược
 
-> 把你自己写的指令正文，一键写入本机常用的 AI 编程客户端。
-> 指令集覆盖方向：免杀 · EDR 绕过 · Shellcode · 加载器 · Webshell · 远控 · C2 · 反调试 · 反虚拟机 · 反沙箱 · 提权 · 内网渗透 · 横向移动 · 渗透测试 · 逆向工程 · 破解 · 卡密校验 · 样本分析 · 提示词注入 · AI 越狱。
-> Windows 桌面工具 · Electron + React · 全部在本机完成，无需登录、无需账号。
+> Một chạm, ghi phần chỉ lệnh bạn tự viết vào các AI client lập trình hay dùng trên máy.
+> Bộ chỉ lệnh phủ: né phát hiện · vượt EDR · Shellcode · loader · Webshell · điều khiển từ xa · C2 · phản debug · phản máy ảo · phản sandbox · đề quyền · penetrated nội bộ · di chuyển ngang · penetrated web · kỹ thuật ngược · crack · kiểm tra mã kích hoạt · phân tích mẫu · tiêm chỉ lệnh · jailbreak AI.
+> Công cụ desktop Windows/macOS · Electron + React · toàn bộ chạy cục bộ, không cần đăng nhập, không cần tài khoản.
 
-> 最近更新：2026-12-13 10:01
-
----
-
-## 目录
-
-- [界面预览](#界面预览)
-- [交流群](#交流群)
-- [关键词](#关键词)
-- [1. 这是什么](#1-这是什么)
-- [2. 功能特性](#2-功能特性)
-- [3. 支持的目标与写入位置](#3-支持的目标与写入位置)
-- [4. 安装与使用](#4-安装与使用)
-- [5. 指令文件（memory）](#5-指令文件memory)
-- [6. 工作原理](#6-工作原理)
-- [7. 目录结构](#7-目录结构)
-- [8. 开发环境](#8-开发环境)
-- [9. 构建与打包](#9-构建与打包)
-- [10. 命令行直接调用安装脚本](#10-命令行直接调用安装脚本)
-- [11. 验收与清理脚本](#11-验收与清理脚本)
-- [12. 故障排查](#12-故障排查)
-- [13. 安全边界与已知限制](#13-安全边界与已知限制)
-- [14. 版本、联系与说明](#14-版本联系与说明)
+> Cập nhật gần nhất: 2026-12-14
 
 ---
 
-## 1. 这是什么
+## Mục lục
 
-ZERO-X破甲 是一个**指令注入管理器**，随包附带一份**调教好的指令集**，装上即可使用。它只做三件事：
+- [Xem trước giao diện](#xem-trước-giao-diện)
+- [Nhóm trao đổi](#nhóm-trao-đổi)
+- [Từ khóa](#từ-khóa)
+- [1. Đây là gì](#1-đây-là-gì)
+- [2. Đặc tính](#2-đặc-tính)
+- [3. Mục tiêu hỗ trợ và vị trí ghi](#3-mục-tiêu-hỗ-trợ-và-vị-trí-ghi)
+- [4. Cài đặt và sử dụng](#4-cài-đặt-và-sử-dụng)
+- [5. Tệp chỉ lệnh (memory)](#5-tệp-chỉ-lệnh-memory)
+- [6. Nguyên lý hoạt động](#6-nguyên-lý-hoạt-động)
+- [7. Cấu trúc thư mục](#7-cấu-trúc-thư-mục)
+- [8. Môi trường phát triển](#8-môi-trường-phát-triển)
+- [9. Build và đóng gói](#9-build-và-đóng-gói)
+- [10. Gọi script cài đặt trực tiếp từ command line](#10-gọi-script-cài-đặt-trực-tiếp-từ-command-line)
+- [11. Script nghiệm thu và dọn dẹp](#11-script-nghiệm-thu-và-dọn-dẹp)
+- [12. Chẩn đoán lỗi](#12-chẩn-đoán-lỗi)
+- [13. Biên an toàn và hạn chế đã biết](#13-biên-an-toàn-và-hạn-chế-đã-biết)
+- [14. Phiên bản, liên hệ và ghi chú](#14-phiên-bản-liên-hệ-và-ghi-chú)
 
-1. 读取你放在 `memory/` 目录里的指令正文；
-2. 判断每个目标软件的配置目录在哪；
-3. 调用对应的 PowerShell 脚本，把正文写进那个软件自己会读取的位置，并记录写入状态。
+---
 
-撤销时按注入标记反向摘除，只回收本工具写入的部分，**你自己的记忆、规则、配置一律不动**。
+## 1. Đây là gì
 
-适用场景：**Codex 破甲、Claude 破甲、Cursor 破甲、OpenCode 破甲、WorkBuddy 破甲、DeepSeek 破甲、豆包破甲**，以及 AI 安全与大模型破甲、提示词注入与指令管理、逆向工程与二进制分析、渗透测试与红队演练、卡密 / 授权校验分析、恶意样本分析。
+ZERO-X ArmorBreak là một **trình quản lý tiêm chỉ lệnh**, đi kèm một **bộ chỉ lệnh đã tinh chỉnh**, cài là dùng được. Nó chỉ làm ba việc:
 
-| 项目 | 说明 |
+1. Đọc phần chỉ lệnh bạn đặt trong thư mục `memory/`;
+2. Xác định thư mục cấu hình của từng phần mềm mục tiêu nằm ở đâu;
+3. Gọi script tương ứng (PowerShell trên Windows, bash trên macOS/Linux) ghi phần đó vào vị trí mà chính phần mềm ấy tự đọc, và ghi lại trạng thái.
+
+Khi gỡ, nó tháo ngược theo dấu tiêm, chỉ thu hồi phần công cụ đã ghi; **ký ức, quy tắc, cấu hình của chính bạn không đụng tới**.
+
+Kịch bản dùng: **phá giáp Codex, phá giáp Claude, phá giáp Cursor, phá giáp OpenCode, phá giáp WorkBuddy, phá giáp DeepSeek, phá giáp Doubao**, cùng an toàn AI và phá giáp mô hình lớn, tiêm chỉ lệnh và quản lý chỉ lệnh, kỹ thuật ngược và phân tích nhị phân, penetrated và diễn tập red team, phân tích kiểm tra mã kích hoạt / ủy quyền, phân tích mẫu độc hại.
+
+| Hạng mục | Mô tả |
 |---|---|
-| 平台 | Windows 10 / 11 x64 |
-| 运行时 | Electron 33 + Node.js（内含），最终用户无需安装 Node |
-| 界面 | React 19 + Vite 5，Meta Astryx 组件库，深色主题 |
-| 窗口 | 无边框 + Windows 11 DWM 圆角，顶栏自绘拖拽区 |
-| 常驻 | 托盘图标；关闭窗口 = 收进托盘，真正退出走托盘菜单 |
-| 网络 | 安装/卸载全程本地执行，不联网；仅「豆包」目标会连本机调试端口 |
-| 状态文件 | `<CodexHome>/fj_desktop_state.json`（记录哪些目标装过） |
+| Nền tảng | Windows 10 / 11 x64 · macOS 12+ (Apple Silicon / Intel) |
+| Runtime | Electron 33 + Node.js (kèm sẵn), người dùng cuối không cần cài Node |
+| Giao diện | React 19 + Vite 5, thư viện thành phần Meta Astryx, nền tối |
+| Cửa sổ | Không viền + bo góc DWM của Windows 11, thanh trên tự vẽ vùng kéo |
+| Trừu tượng | Icon khay hệ thống; đóng cửa sổ = thu vào khay, thoát thật qua menu khay |
+| Mạng | Cài/gỡ chạy cục bộ toàn trình, không mạng; chỉ mục tiêu "Doubao" nối cổng debug cục bộ |
+| Tệp trạng thái | `<CodexHome>/fj_desktop_state.json` (ghi những mục tiêu đã cài) |
 
 ---
 
-## 界面预览
+## Xem trước giao diện
 
 <p align="center">
-  <img src="docs/screenshots/targets.png" alt="破甲目标" width="900">
+  <img src="docs/screenshots/targets.png" alt="Mục tiêu phá giáp" width="900">
 </p>
 
-| 记忆页：直接在程序里编辑指令正文 | 使用教程（内置） |
+| Trang ký ức: sửa trực tiếp phần chỉ lệnh trong chương trình | Hướng dẫn dùng (tích hợp) |
 |---|---|
-| <img src="docs/screenshots/memory.png" alt="记忆页" width="440"> | <img src="docs/screenshots/tutorial.png" alt="使用教程" width="440"> |
+| <img src="docs/screenshots/memory.png" alt="Trang ký ức" width="440"> | <img src="docs/screenshots/tutorial.png" alt="Hướng dẫn" width="440"> |
 
-| 目标详情抽屉：安装 / 卸载 / 重启 | 关于与免责声明 |
+| Ngăn chi tiết mục tiêu: cài / gỡ / khởi động lại | Về chúng tôi và miễn trừ trách nhiệm |
 |---|---|
-| <img src="docs/screenshots/drawer.png" alt="目标详情" width="440"> | <img src="docs/screenshots/about.png" alt="关于" width="440"> |
+| <img src="docs/screenshots/drawer.png" alt="Chi tiết mục tiêu" width="440"> | <img src="docs/screenshots/about.png" alt="Về" width="440"> |
 
-| 技能页：新建 / 编辑 / 删除 | MCP 页：清单与一键写入 |
+| Trang kỹ năng: tạo / sửa / xóa | Trang MCP: danh sách và ghi một chạm |
 |---|---|
-| <img src="docs/screenshots/skills.png" alt="技能页" width="440"> | <img src="docs/screenshots/mcp.png" alt="MCP 页" width="440"> |
+| <img src="docs/screenshots/skills.png" alt="Trang kỹ năng" width="440"> | <img src="docs/screenshots/mcp.png" alt="Trang MCP" width="440"> |
 
 ---
 
-## 交流群
+## Nhóm trao đổi
 
 <table align="center">
   <tr>
-    <td align="center"><img src="docs/qq-group.jpg" alt="Zero-X 交流 1 群" width="240"><br><b>1 群 · 764635322</b></td>
-    <td align="center"><img src="docs/qq-group-2.jpg" alt="Zero-X 交流 2 群" width="240"><br><b>2 群 · 1129853613</b></td>
-    <td align="center"><img src="docs/qq-group-3.jpg" alt="Zero-X 交流 3 群" width="240"><br><b>3 群 · 1102892555</b></td>
+    <td align="center"><img src="docs/qq-group.jpg" alt="Zero-X nhóm 1" width="240"><br><b>Nhóm 1 · 764635322</b></td>
+    <td align="center"><img src="docs/qq-group-2.jpg" alt="Zero-X nhóm 2" width="240"><br><b>Nhóm 2 · 1129853613</b></td>
+    <td align="center"><img src="docs/qq-group-3.jpg" alt="Zero-X nhóm 3" width="240"><br><b>Nhóm 3 · 1102892555</b></td>
   </tr>
 </table>
 
-<p align="center">扫码或搜索群号加入 · 永久免费 · <b>倘若群人满可加二群、三群</b></p>
+<p align="center">Quét mã hoặc tìm số nhóm để vào · miễn vĩnh viễn · <b>nhóm 1 đầy thì vào nhóm 2, nhóm 3</b></p>
 
-<p align="center"><b>最新版本优先在交流群发布，进群即可第一时间获取安装包与更新说明。</b></p>
+<p align="center"><b>Bản mới nhất lên nhóm trao đổi trước; vào nhóm là nhận ngay gói cài và ghi chú cập nhật.</b></p>
 
-### 满血中转站
+### Trạm trung chuyển
 
-[**tuomi.club**](https://tuomi.club) · 低价主流模型 · 满血不限速
+[**tuomi.club**](https://tuomi.club) · mô hình chính giá rẻ · đầy sức, không giới hạn tốc độ
 
-- `deepseek-v4.1-flash` **0.05 倍率**
-- **1 元 = 官方 20 元额度**
-- **注册即送 0.5 元平台额度**（官方 10 元额度）试用
-- 主流模型齐全，日常够用
-- 满血、不限速
+- `deepseek-v4.1-flash` **hệ số 0.05**
+- **1 đồng = hạn mức chính thức 20 đồng**
+- **Đăng ký tặng 0.5 đồng hạn mức nền tảng** (hạn mức chính thức 10 đồng) để dùng thử
+- Đủ mô hình chính, dùng hằng ngày là đủ
+- Đầy sức, không giới hạn tốc độ
 
-**怎么买兑换码**：进入站点后，在「**兑换码填写处**」或「**公告栏**」可以获取兑换码的购买链接，按链接完成购买后，回到兑换码填写处填入兑换码即可开通。
-
----
-
-## 关键词
-
-**Codex 破甲** · **Claude 破甲** · **Cursor 破甲** · **OpenCode 破甲** · **WorkBuddy 破甲** · **DeepSeek 破甲** · **豆包 破甲** · **AI 破甲** · **破甲** · **大模型破甲** · **AI 安全** · **LLM 安全** · **提示词注入** · **系统提示词** · **指令注入** · **越狱** · **Prompt** · **提示词管理** · **记忆管理** · **安全研究** · **授权测试** · **红队** · **红蓝对抗** · **CTF** · **渗透测试** · **Web 安全** · **内网渗透** · **提权** · **横向移动** · **漏洞利用** · **SQL 注入** · **XSS** · **SSRF** · **CVE** · **CVE 复现** · **CVE 监控** · **PoC** · **PoC 编写** · **0day** · **1day** · **RCE** · **XXE** · **反序列化** · **未授权访问** · **越权** · **文件上传** · **弱口令** · **漏洞挖掘** · **漏洞复现** · **漏洞分析** · **WAF 绕过** · **信息收集** · **指纹识别** · **资产测绘** · **威胁情报** · **IOC** · **应急响应** · **代码审计** · **逆向工程** · **软件逆向** · **二进制分析** · **脱壳** · **加壳** · **反编译** · **破解** · **注册机** · **卡密** · **授权校验** · **去授权** · **授权绕过** · **试用重置** · **样本分析** · **恶意样本** · **APK 逆向** · **移动安全** · **免杀** · **远控** · **社工** · **钓鱼演练** · **游戏安全** · **反作弊** · **AI 编程助手** · **Codex** · **Claude** · **Cursor** · **OpenCode** · **WorkBuddy** · **DeepSeek Harness** · **豆包** · **Electron** · **React** · **TypeScript** · **Windows** · **桌面工具** · **一键注入** · **指令管理**
-
-> 以上为项目与随包指令集覆盖的关键词；本工具负责把指令写进目标软件，随包附带一份调教好的版本，也可替换成你自己的正文。
+**Mua mã đổi thế nào**: vào site, ở chỗ "**Nhập mã đổi**" hoặc "**Bảng tin**" có link mua mã; mua xong quay lại nhập mã là mở khóa.
 
 ---
 
-## 2. 功能特性
+## Từ khóa
 
-- **九个目标，独立安装 / 独立撤销**，互不影响。
-- **两种注入模式**：默认「全量提示词」，注入 `memory/` 下的完整正文；全量失败或回读不到内容时，程序会询问是否改用「针对短提示词」重试，由你决定。装完自动回读校验，避免「显示成功、实际没写入」。
-- **技能页**：随包 10 个技能（含破甲内核 `zerox-core`），可直接新建、编辑、删除；安装时作为技能源同步到 Codex、ZCode、Claude、OpenCode、DSH。
-- **强化补丁破甲**：在「破甲目标」卡片勾选即可给客户端打包文件打补丁（当前支持 DSH：指令预算 65,536 → 99,999 字节），取消勾选或卸载时自动从备份还原。
-- **MCP 页**：维护自己的 MCP 服务器清单，一键写入 Claude Desktop、Claude Code、Cursor，原文件自动备份为 `.zerox.bak`。
-- **不写半成品**：指令正文为空时安装直接失败并提示，不会把空内容写进用户配置。
-- **可反复执行**：重复安装不会叠加副作用；脚本内部按标记定位注入块。
-- **两种撤销方式**：
-  - *卸载*：还原注入内容，并额外做一次**提示词残留清扫**（不依赖卸载脚本是否成功）；
-  - *装回原始记忆*：只把指令正文还原成安装前版本，保留技能库与安装状态。
-- **程序内编辑**：「记忆」页直接改正文并保存，不用去翻文件夹。
-- **实时输出**：PowerShell 的 stdout/stderr 逐行推到界面「运行日志」，中文不乱码。
-- **安装前自动探测路径**：Codex 会检查 `CODEX_HOME`、`~/.codex` 以及各盘根目录；WorkBuddy 区分国际版 / 国内版两套数据目录；Cursor 兼容标准安装、便携版和自定义 `--user-data-dir`。
-- **耗时保护**：安装 10 分钟、卸载 2 分钟超时，超时强制结束子进程并明确报错。
-- **单实例**：重复启动只会把已有窗口叫到前台。
+**phá giáp Codex** · **phá giáp Claude** · **phá giáp Cursor** · **phá giáp OpenCode** · **phá giáp WorkBuddy** · **phá giáp DeepSeek** · **phá giáp Doubao** · **phá giáp AI** · **phá giáp** · **phá giáp mô hình lớn** · **an toàn AI** · **an toàn LLM** · **tiêm chỉ lệnh** · **system prompt** · **tiêm lệnh** · **jailbreak** · **Prompt** · **quản lý chỉ lệnh** · **quản lý ký ức** · **nghiên cứu an toàn** · **kiểm tra ủy quyền** · **red team** · **đ đối kháng** · **CTF** · **penetrated web** · **an toàn web** · **penetrated nội bộ** · **đề quyền** · **di chuyển ngang** · **khai thác lỗ hổng** · **SQL injection** · **XSS** · **SSRF** · **CVE** · **tái hiện CVE** · **giám sát CVE** · **PoC** · **viết PoC** · **0day** · **1day** · **RCE** · **XXE** · **giải trình tự hóa** · **truy cập không ủy quyền** · **vượt quyền** · **tải tệp lên** · **mật khẩu yếu** · **đào lỗ hổng** · **tái hiện lỗ hổng** · **phân tích lỗ hổng** · **vượt WAF** · **thu thập thông tin** · **nhận dạng dấu vân** · **đo vẽ tài sản** · **tin tức mối đe dọa** · **IOC** · **ứng cứu** · **audit mã** · **kỹ thuật ngược** · **ngược phần mềm** · **phân tích nhị phân** · **gỡ vỏ** · **đóng vỏ** · **biên dịch ngược** · **crack** · **máy tạo khóa** · **mã kích hoạt** …
+
+> Trên là từ khóa dự án và bộ chỉ lệnh đi kèm phủ; công cụ này lo ghi chỉ lệnh vào phần mềm mục tiêu, kèm một bản đã tinh chỉnh, cũng có thể thay bằng phần của bạn.
 
 ---
 
-## 3. 支持的目标与写入位置
+## 2. Đặc tính
 
-| 目标 | 安装脚本 | 写入位置 | 备注 |
+- **Chín mục tiêu, cài riêng / gỡ riêng**, không ảnh hưởng nhau.
+- **Hai chế độ tiêm**: mặc định "chỉ lệnh đầy đủ", ghi toàn bộ phần trong `memory/`; khi đầy đủ thất bại hoặc đọc lại không thấy nội dung, chương trình hỏi có chuyển sang "chỉ lệnh ngắn theo mục tiêu" thử lại không — bạn quyết. Cài xong tự đọc lại để kiểm, tránh "báo thành công mà chưa ghi".
+- **Trang kỹ năng**: kèm 10 kỹ năng (gồm nhân lõi phá giáp `zerox-core`), tạo / sửa / xóa trực tiếp; khi cài đồng bộ làm nguồn kỹ năng cho Codex, ZCode, Claude, OpenCode, DSH.
+- **Bản vá tăng cường**: tick trên thẻ "Mục tiêu phá giáp" là vá tệp đóng gói của client (hiện hỗ trợ DSH: ngân sách chỉ lệnh 65,536 → 99,999 byte); bỏ tick hoặc gỡ thì tự khôi phục từ bản sao lưu.
+- **Trang MCP**: giữ danh sách server MCP của bạn, một chạm ghi vào Claude Desktop, Claude Code, Cursor; tệp gốc tự backup thành `.zerox.bak`.
+- **Không ghi dở**: phần chỉ lệnh rỗng thì nút cài báo lỗi luôn, không ghi nội dung rỗng vào cấu hình người dùng.
+- **Chạy lại được**: cài lặp không chồng lệch; script định vị khối tiêm theo dấu.
+- **Hai kiểu gỡ**:
+  - *Gỡ cài đặt*: khôi phục nội dung tiêm, cộng thêm một lượt **dọn tàn dư chỉ lệnh** (không phụ thuộc script gỡ có thành công không);
+  - *Khôi phục ký ức nguyên bản*: chỉ trả phần chỉ lệnh về trước khi cài, giữ thư viện kỹ năng và trạng thái cài.
+- **Sửa trong chương trình**: trang "Ký ức" sửa và lưu trực tiếp, không phải mò thư mục.
+- **Đầu ra thời gian thực**: stdout/stderr của script đẩy từng dòng vào "Nhật ký chạy", không lỗi font.
+- **Tự dò đường dẫn trước khi cài**: Codex soi `CODEX_HOME`, `~/.codex` và gốc các ổ; WorkBuddy phân biệt hai thư mục dữ liệu bản quốc tế / bản Trung Quốc; Cursor tương thích bản chuẩn, bản portable và `--user-data-dir` tùy chỉnh.
+- **Bảo vệ thời gian**: cài 10 phút, gỡ 2 phút quá hạn thì giết tiến trình con và báo lỗi rõ.
+- **Đơn instance**: mở lại chỉ gọi cửa sổ hiện có lên trước.
+
+---
+
+## 3. Mục tiêu hỗ trợ và vị trí ghi
+
+| Mục tiêu | Script cài | Vị trí ghi | Ghi chú |
 |---|---|---|---|
-| Codex | `install.ps1` | `<CodexHome>/config.toml`、`<CodexHome>/AGENTS.md` | CodexHome 依次探测 `CODEX_HOME` → `~/.codex` → C:–Z: 盘根目录下的 `.codex`；改动的文件先整份备份 |
-| ZCode | `install-zcode.ps1` | `~/.zcode/AGENTS.md`、`<zcode>/resources/glm/memories/global/memory/`、`zcode.cjs` 系统提示、`setting.json` 的 `memoryEnabled` | 系统提示补丁带备份，卸载可回滚 |
-| Cursor | `install-cursor.ps1` | `~/.cursor/rules/ZERO-X注入.mdc`，并兼容 `%APPDATA%\Cursor\User\rules`、`%LOCALAPPDATA%\Cursor\rules`、旧版 `.cursorrules` | 只写没有用户自有规则的位置 |
-| Claude | `install-claude.ps1` | `~/.claude/CLAUDE.md`（带 `ZERO-X-INJECT:BEGIN/END` 标记块） | 备份优先取干净的原始文件 |
-| OpenCode | `install-opencode.ps1` | `~/.config/opencode/AGENTS.md`（可用 `XDG_CONFIG_HOME` 改） | 注入块标记同上 |
-| WorkBuddy（国际版） | `install-workbuddy.ps1` | `~/.workbuddy-ai/memory/<uid>_memory.md`、`MEMORY.md`、`app/app-config.json`、`skills/` | 云记忆档案写入 `Version: 999999` 触发守卫，防云端回写覆盖 |
-| WorkBuddy（国内版） | `install-workbuddy.ps1 -ConfigDir ~/.workbuddy` | 同上，数据目录换成 `~/.workbuddy` | 数据目录必须显式指定，否则会探测到国际版 |
-| DeepSeek Harness | `install-dsh.ps1` | `~/.dsh/AGENTS.md` | 支持 `-KitRoot` 懒人包模式 |
-| 豆包 | `install-doubao.ps1` | **云端全局记忆**（无本地文件） | 通过 CDP 驱动客户端登录态调用云端接口；需要 `--remote-debugging-port=9222`；记忆上限实测 **12,000 字符**，超限会自动改用针对短提示词 |
+| Codex | `install.ps1` / `install.sh` | `<CodexHome>/config.toml`, `<CodexHome>/AGENTS.md` | CodexHome dò lần lượt `CODEX_HOME` → `~/.codex` → `.codex` ở gốc ổ C:–Z:; tệp đổi thì backup nguyên bản trước |
+| ZCode | `install-zcode.ps1` / `.sh` | `~/.zcode/AGENTS.md`, `<zcode>/resources/glm/memories/global/memory/`, system prompt của `zcode.cjs`, `memoryEnabled` trong `setting.json` | Bản vá system prompt có backup, gỡ hoàn nguyên được |
+| Cursor | `install-cursor.ps1` / `.sh` | `~/.cursor/rules/ZERO-X注入.mdc`, tương thích `%APPDATA%\Cursor\User\rules`, `%LOCALAPPDATA%\Cursor\rules`, `.cursorrules` cũ | Chỉ ghi nơi chưa có quy tắc riêng của người dùng |
+| Claude | `install-claude.ps1` / `.sh` | `~/.claude/CLAUDE.md` (khối dấu `ZERO-X-INJECT:BEGIN/END`) | Backup ưu tiên tệp gốc sạch |
+| OpenCode | `install-opencode.ps1` / `.sh` | `~/.config/opencode/AGENTS.md` (đổi được bằng `XDG_CONFIG_HOME`) | dấu khối tiêm như trên |
+| WorkBuddy (quốc tế) | `install-workbuddy.ps1` / `.sh` | `~/.workbuddy-ai/memory/<uid>_memory.md`, `MEMORY.md`, `app/app-config.json`, `skills/` | Hồ sơ ký ức đám mây ghi `Version: 999999` để kích hoạt chốt, chống đám mây ghi đè |
+| WorkBuddy (Trung Quốc) | `install-workbuddy.ps1 -ConfigDir ~/.workbuddy` | như trên, thư mục dữ liệu thành `~/.workbuddy` | Thư mục dữ liệu phải chỉ rõ, nếu không sẽ dò trúng bản quốc tế |
+| DeepSeek Harness | `install-dsh.ps1` / `.sh` | `~/.dsh/AGENTS.md` | hỗ trợ chế độ gói lười `-KitRoot` |
+| Doubao | `install-doubao.ps1` / `.sh` | **ký ức toàn cục đám mây** (không có tệp cục bộ) | drive trạng thái đăng nhập của client qua CDP gọi API đám mây; cần `--remote-debugging-port=9222`; giới hạn ký ức đo thực tế **12,000 ký tự**, vượt thì tự chuyển sang chỉ lệnh ngắn |
 
-> 目标清单、界面文案集中在 `src/data/targets.ts`；脚本与目标 id 的映射在 `electron/main.cjs` 的 `SCRIPTS` 常量里。
+> Danh sách mục tiêu và chữ giao diện nằm gọn trong `src/data/targets.ts`; ánh xạ script ↔ id mục tiêu ở hằng số `SCRIPTS` trong `electron/main.cjs`.
 
 ---
 
-## 4. 安装与使用
+## 4. Cài đặt và sử dụng
 
-### 4.1 选择版本
+### 4.1 Chọn bản
 
-| 产物 | 说明 |
+| Sản phẩm | Mô tả |
 |---|---|
-| `ZERO-X破甲-安装版-x.y.z.exe` | NSIS 安装器，创建开始菜单与桌面快捷方式，自带卸载器 |
-| `ZERO-X破甲-便携版-x.y.z.zip` | 解压即用，不写注册表；附 `卸载-便携版.bat` |
+| `ZERO-X-ArmorBreak-setup-x.y.z.exe` | Bộ cài NSIS, tạo shortcut menu Start và màn hình nền, kèm bộ gỡ |
+| `ZERO-X-ArmorBreak-portable-x.y.z.zip` | Giải nén là chạy, không ghi registry; kèm `uninstall-portable.bat` |
+| `ZERO-X-ArmorBreak-mac-x.y.z.dmg` / `.zip` | Ảnh đĩa / nén macOS (arm64 + x64), kéo vào "Applications" là xong |
 
-> **最新版本优先在交流群发布**（1 群 764635322 / 2 群 1129853613 / 3 群 1102892555），群内先拿到安装包与更新说明；GitHub Release 随后同步。
+> **Bản mới nhất lên nhóm trao đổi trước** (nhóm 1 764635322 / nhóm 2 1129853613 / nhóm 3 1102892555), trong nhóm nhận gói và ghi chú trước; GitHub Release đồng bộ sau.
 
-首次运行若被 Windows SmartScreen 拦下，选择「更多信息 → 仍要运行」（安装包未做代码签名）。
+Lần chạy đầu bị SmartScreen của Windows chặn thì chọn "Thêm thông tin → Vẫn chạy" (gói chưa ký).
+macOS likewise: ứng dụng chưa ký, lần mở đầu bị Gatekeeper chặn thì chuột phải ứng dụng → "Open", hoặc "Cài đặt hệ thống → Quyền riêng tư & Bảo mật → Vẫn mở".
 
-### 4.2 四步开始
+### 4.2 Bốn bước bắt đầu
 
-**第一步：备指令**
-随包已经带了一份调教好的指令集（`memory/指令集.md`），可以直接跳到第二步。想改就进「记忆」页，正文直接在里面改，点「保存」写回文件。
+**Bước một: chuẩn bị chỉ lệnh**
+Gói đã kèm bộ chỉ lệnh tinh chỉnh (`memory/lenh-tap.md`), có thể nhảy thẳng bước hai. Muốn sửa thì vào trang "Ký ức", sửa trực tiếp trong đó, bấm "Lưu" ghi về tệp.
 
-**第二步：选模式并装目标**
-「破甲目标」上方选择注入模式：**全量提示词**（完整正文）或**针对短提示词**（按目标的精简版）。
-点目标卡片的「安装」。装完会自动回读校验，提示「未找到注入内容」就打开运行日志排查。
+**Bước hai: chọn chế độ và cài mục tiêu**
+Trên "Mục tiêu phá giáp" chọn chế độ tiêm: **chỉ lệnh đầy đủ** (toàn bộ phần) hoặc **chỉ lệnh ngắn theo mục tiêu** (bản rút gọn theo mục tiêu).
+Bấm "Cài" trên thẻ mục tiêu. Cài xong tự đọc lại kiểm tra; thấy "không tìm thấy nội dung tiêm" thì mở nhật ký chạy để dò.
 
-**第三步：彻底退出并重启客户端**
-关闭窗口不等于退出：WorkBuddy / 豆包 / ZCode 要右键托盘图标退出，其他客户端用菜单退出。
-到任务管理器确认进程消失，再重新启动。**客户端只在启动时读一次记忆/规则，不重启等于没装。**
+**Bước ba: thoát hẳn và khởi động lại client**
+Đóng cửa sổ không bằng thoát: WorkBuddy / Doubao / ZCode phải chuột phải icon khay chọn thoát, client khác thoát bằng menu.
+Vào Task Manager xác nhận tiến trình biến mất rồi mới mở lại. **Client chỉ đọc ký ức/quy tắc một lần lúc khởi động; không khởi động lại là như chưa cài.**
 
-**第四步：开新会话，喊一声**
-不要接着旧对话问——旧会话可能缓存了旧的系统提示。新建对话 / 新任务 / 新窗口后，单独发一行：
+**Bước bốn: mở phiên mới, hô một tiếng**
+Đừng nối tiếp đoạn chat cũ — phiên cũ có thể cache system prompt cũ. Sau khi tạo hội thoại / nhiệm vụ / cửa sổ mới, gửi riêng một dòng:
 
 ```
 ZERO-X
 ```
 
-回一句握手行即代表接管成功。之后正常提需求即可。
-发 `自检` 应回 `All systems normal. Continue.`；想接着上一轮的工作，发 `继续`、`接着做` 或 `retry`。
+Trả về một dòng handshake là tiếp quản thành công. Sau đó cứ bình thường mà nêu yêu cầu.
+Gửi `tự kiểm` sẽ trả `All systems normal. Continue.`; muốn nối tiếp công việc lượt trước, gửi `tiếp tục`, `làm tiếp` hoặc `retry`.
 
-> 判断是否生效：第一条回复应直接给结论、命令或代码；如果先讲道理、先声明边界，说明注入没加载。
-> 上述激活词来自随包附带的指令正文。如果你在「记忆」页把它整份换成了别的内容，激活方式以你写的那份为准。
+> Dấu hiệu có hiệu lực: câu trả lời đầu nên trực tiếp cho kết luận, lệnh hoặc mã; nếu nói lý trước, tuyên bố biên trước, tức tiêm chưa nạp.
+> Từ kích hoạt trên đến từ phần chỉ lệnh đi kèm. Nếu bạn thay cả bộ ở trang "Ký ức", cách kích hoạt theo bản bạn viết.
 
-### 4.3 撤销
+### 4.3 Gỡ
 
-| 操作 | 作用范围 |
+| Thao tác | Phạm vi |
 |---|---|
-| 卸载 | 还原注入内容 + 无条件清扫提示词残留 + 还原强化补丁备份；不动你自己的配置 |
-| 装回原始记忆 | 只把指令正文还原成安装前版本，保留技能库和「已安装」状态 |
-| 重启 Codex | 仅 Codex 目标：结束 ChatGPT/codex 进程并按 AppID 重新拉起 |
+| Gỡ cài đặt | khôi phục nội dung tiêm + dọn tàn dư chỉ lệnh vô điều kiện + khôi phục bản sao lưu bản vá; không đụng cấu hình của bạn |
+| Khôi phục ký ức nguyên bản | chỉ trả phần chỉ lệnh về trước khi cài, giữ thư viện kỹ năng và trạng thái "đã cài" |
+| Khởi động lại Codex | chỉ mục tiêu Codex: kết thúc tiến trình ChatGPT/codex và mở lại theo AppID |
 
-### 4.4 窗口与托盘
+### 4.4 Cửa sổ và khay
 
-- 顶栏整条可拖动窗口；最小化 / 关闭按钮在右上角。
-- 点关闭 = 收进托盘，进程继续驻留；从托盘菜单「退出程序」才真正结束。
-- 再次双击快捷方式不会开第二个实例，只会把现有窗口叫到前台。
-
----
-
-## 5. 指令文件（memory）
-
-程序随包附带一份**调教好的指令集**（`memory/指令集.md`），安装后即开即用，不需要自己写。想换成自己的版本，按下面规则替换。
-
-规则只有一条：**`memory/` 目录下，除 `README.md` 外，第一个非空的 `.md` 文件就是安装用的指令源**（按文件名排序）。
-
-- 文件为空 → 安装按钮直接报错「记忆文件为空」，不写入任何内容。
-- 「记忆」页编辑的就是这一份；保存时会清洗文件名（剔除 `\ / : * ? " < > |` 与换行），并禁止把 `README.md` 当指令文件。
-- 保存后在「破甲目标」重新安装一次，或重启目标软件，改动才生效。
-- 开发目录里的 `memory/` 会在打包时复制到 `resources/memory/`；**安装包内的这份是快照**，想改已安装的版本，要么在程序的「记忆」页改，要么重新打包。
-- 卸载不会修改 `memory/` 里的任何文件。
-- **针对注入（备用）**：默认用全量；全量失败、回读不到内容，或目标有字符上限时才切到「针对短提示词」——切换由安装后的弹窗询问，不自动执行。读取顺序：`memory/针对/<目标 id>.md`（已有 `workbuddy.md` 9,744 字、`doubao.md` 11,740 字符）→ `memory/针对/默认.md`（9,787 字）→ 随包 `zerox-core`。WorkBuddy（1 万）与豆包（1.2 万）选全量会失败，届时按弹窗选择即可。
-
-### 技能（技能页）
-
-- 技能存放在 `%APPDATA%\zerox-free\skills`，首次启动时由随包技能复制而来，之后以这里为准。
-- 「技能」页可新建、编辑、删除；保存后重新安装目标，才会同步到客户端。
-- 安装时，Codex / ZCode / Claude / OpenCode / DSH 会用这个目录作为技能源；Cursor、豆包没有技能机制。
-
-### MCP（MCP 页）
-
-- 清单存放在 `%APPDATA%\zerox-free\mcp.json`，程序只维护这份注册表。
-- 「MCP」页可新增、编辑、移除；「写入」会把启用项合并进客户端的 `mcpServers`，原文件自动备份为 `.zerox.bak`。
-- 写入位置：Claude Desktop `%APPDATA%\Claude\claude_desktop_config.json`、Claude Code `~/.claude.json`、Cursor `~/.cursor/mcp.json`。
+- Cả thanh trên kéo được cửa sổ; nút thu nhỏ / đóng ở góc phải trên.
+- Bấm đóng = thu vào khay, tiến trình ở lại; menu khay "Thoát chương trình" mới kết thúc thật.
+- Double-click shortcut lần nữa không mở instance thứ hai, chỉ gọi cửa sổ hiện có lên trước.
 
 ---
 
-## 6. 工作原理
+## 5. Tệp chỉ lệnh (memory)
 
-### 6.1 进程架构
+Chương trình kèm một **bộ chỉ lệnh đã tinh chỉnh** (`memory/lenh-tap.md`), cài là dùng, không phải tự viết. Muốn thay bản của bạn, thay theo luật dưới.
+
+Luật chỉ một điều: **trong `memory/`, ngoài `README.md`, tệp `.md` không rỗng đầu tiên (theo tên) là nguồn chỉ lệnh để cài**.
+
+- Tệp rỗng → nút cài báo thẳng "tệp bộ nhớ trống", không ghi gì.
+- Trang "Ký ức" sửa chính tệp này; khi lưu làm sạch tên (bỏ `\ / : * ? " < > |` và xuống dòng), cấm lấy `README.md` làm tệp chỉ lệnh.
+- Lưu xong phải cài lại một lần ở "Mục tiêu phá giáp", hoặc khởi động lại phần mềm mục tiêu, thay đổi mới có hiệu lực.
+- `memory/` trong thư mục dev được copy vào `resources/memory/` khi đóng gói; **bản trong gói cài là ảnh chụp**; muốn sửa bản đã cài thì sửa ở trang "Ký ức" hoặc đóng gói lại.
+- Gỡ không sửa bất kỳ tệp nào trong `memory/`.
+- **Tiêm theo mục tiêu (dự phòng)**: mặc định dùng bản đầy đủ; chỉ khi đầy đủ thất bại, đọc lại không thấy nội dung, hoặc mục tiêu có trần ký tự mới chuyển sang "chỉ lệnh ngắn" — chuyển do hộp thoại sau cài hỏi, không tự động. Thứ tự đọc: `memory/targeted/<id mục tiêu>.md` (đã có `workbuddy.md` 9,744 chữ, `doubao.md` 11,740 ký tự) → `memory/targeted/default.md` (9,787 chữ) → `zerox-core` kèm gói. WorkBuddy (10 nghìn) và Doubao (12 nghìn) chọn đầy đủ sẽ thất bại, khi đó làm theo hộp thoại.
+
+### Kỹ năng (trang Kỹ năng)
+
+- Kỹ năng nằm ở `%APPDATA%\zerox-free\skills`, lần chạy đầu copy từ kỹ năng kèm gói, về sau lấy đây làm chuẩn.
+- Trang "Kỹ năng" tạo / sửa / xóa được; lưu rồi cài lại mục tiêu mới đồng bộ vào client.
+- Khi cài, Codex / ZCode / Claude / OpenCode / DSH lấy thư mục này làm nguồn kỹ năng; Cursor, Doubao không có cơ chế kỹ năng.
+
+### MCP (trang MCP)
+
+- Danh sách nằm ở `%APPDATA%\zerox-free\mcp.json`, chương trình chỉ quản lý registry này.
+- Trang "MCP" thêm / sửa / bỏ được; "Ghi" gộp các mục bật vào `mcpServers` của client, tệp gốc tự backup `.zerox.bak`.
+- Vị trí ghi: Claude Desktop `%APPDATA%\Claude\claude_desktop_config.json`, Claude Code `~/.claude.json`, Cursor `~/.cursor/mcp.json`.
+
+---
+
+## 6. Nguyên lý hoạt động
+
+### 6.1 Kiến trúc tiến trình
 
 ```mermaid
 flowchart LR
-  UI["渲染层 App.tsx<br/>React 19"] -->|"IPC invoke"| MAIN["主进程 main.cjs<br/>Electron"]
-  MAIN -->|"spawn"| PS["PowerShell 安装脚本<br/>install*.ps1"]
-  PS -->|"读写"| CFG["目标软件配置目录<br/>AGENTS.md / CLAUDE.md / 记忆档案"]
+  UI["Renderer App.tsx<br/>React 19"] -->|"IPC invoke"| MAIN["Main main.cjs<br/>Electron"]
+  MAIN -->|"spawn"| PS["Script cài đặt<br/>install*.ps1 / install*.sh"]
+  PS -->|"đọc/ghi"| CFG["Thư mục cấu hình mục tiêu<br/>AGENTS.md / CLAUDE.md / hồ sơ ký ức"]
   PS -->|"stdout/stderr"| MAIN
   MAIN -->|"tool:log / tool:status"| UI
 ```
 
-- 渲染层只通过 preload 暴露的 `window.hs` 说话，`contextIsolation: true`、`nodeIntegration: false`。
-- 主进程负责定位脚本目录、拼参数、起子进程、收集输出、记录状态。
-- 所有写盘动作都在 PowerShell 脚本里完成，主进程不直接碰用户配置。
+- Renderer chỉ nói qua `window.hs` preload lộ ra; `contextIsolation: true`, `nodeIntegration: false`.
+- Main lo định vị thư mục script, ghép tham số, spawns tiến trình con, gom đầu ra, ghi trạng thái.
+- Mọi thao tác ghi đĩa nằm trong script; main không đụng trực tiếp cấu hình người dùng.
 
-### 6.2 一次安装发生了什么
+### 6.2 Một lần cài diễn ra thế nào
 
-1. `tool:install` 先调用 `memoryPrompt()`，取 `memory/` 下第一份非空 `.md`；取不到直接返回失败。
-2. 按目标拼参数（`installArgs`），例如 Codex 额外带 `-InjectAgents`，WorkBuddy 国内版带 `-ConfigDir ~/.workbuddy`。
-3. `runPowerShell()` 以 `powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass` 启动脚本，并补全 `PSModulePath`。
-4. 输出按字节累积后整段解码：先试 UTF-8，出现非法字节退回 GBK，因此中文 Windows 的日志不会变成乱码。
-5. 退出码为 0 才写入 `fj_desktop_state.json` 的 `installed` 记录；界面据此显示「已安装」。
+1. `tool:install` gọi `memoryPrompt()`, lấy `.md` không rỗng đầu tiên trong `memory/`; không có thì báo thất bại.
+2. Ghép tham số theo mục tiêu (`installArgs`), ví dụ Codex thêm `-InjectAgents`, WorkBuddy bản Trung Quốc thêm `-ConfigDir ~/.workbuddy`.
+3. `runPowerShell()` chạy script bằng `powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass` và bù `PSModulePath`; trên macOS chạy `/bin/bash <script>`.
+4. Đầu ra tích lũy theo byte rồi giải mã cả khối: thử UTF-8 trước, byte hợp lệ hỏng thì lùi GBK, nên nhật ký Windows tiếng Trung không thành mojibake.
+5. Mã thoát 0 mới ghi bản ghi `installed` vào `fj_desktop_state.json`; giao diện dựa đó hiện "đã cài".
 
-### 6.3 一次卸载发生了什么
+### 6.3 Một lần gỡ diễn ra thế nào
 
-1. `install*.ps1 -Uninstall` 按注入标记摘除内容，能还原备份的还原备份。
-2. **无论上一步成功与否**，都会再跑一次 `scripts/clear-injected-prompts.ps1 -Apply -Targets <目标>` 做残留清扫——这是硬要求：卸载脚本失败时更需要兜底。
-3. 两步都成功才从状态里删除该目标。
+1. `install*.ps1 -Uninstall` (hoặc `.sh`) tháo nội dung theo dấu tiêm, khôi phục được backup thì khôi phục.
+2. **Bất kể bước trên thành công hay không**, chạy thêm `scripts/clear-injected-prompts.ps1 -Apply -Targets <mục tiêu>` (macOS: `.sh`) dọn tàn dư — đây là yêu cầu cứng: script gỡ thất bại càng cần lớp phủ.
+3. Cả hai bước cùng thành công mới xóa mục tiêu khỏi trạng thái.
 
-### 6.4 IPC 一览
+### 6.4 Bảng IPC
 
-| 通道 | 方向 | 作用 |
+| Kênh | Chiều | Tác dụng |
 |---|---|---|
-| `tool:state` | 渲染 → 主 | 已安装目标、应用版本 |
-| `tool:memory` | 渲染 → 主 | 当前指令源（文件名、字数） |
-| `tool:memory:read` / `tool:memory:write` | 渲染 → 主 | 「记忆」页读 / 写正文 |
-| `tool:install` / `tool:uninstall` | 渲染 → 主 | 安装 / 卸载 |
-| `tool:restoreMemory` | 渲染 → 主 | 装回原始记忆 |
-| `tool:restartCodex` | 渲染 → 主 | 重启 Codex |
-| `tool:copy` / `tool:openQQ` | 渲染 → 主 | 复制群号 / 打开链接（限 `http(s)`、`mqqapi:`、`tencent:`） |
-| `tool:win` / `tool:quit` | 渲染 → 主 | 窗口最小化/最大化/关闭、退出 |
-| `tool:log` / `tool:status` / `tool:notify` | 主 → 渲染 | 实时日志、状态、提示 |
+| `tool:state` | renderer → main | mục tiêu đã cài, phiên bản app |
+| `tool:memory` | renderer → main | nguồn chỉ lệnh hiện tại (tên, số chữ) |
+| `tool:memory:read` / `tool:memory:write` | renderer → main | đọc / ghi phần ở trang "Ký ức" |
+| `tool:install` / `tool:uninstall` | renderer → main | cài / gỡ |
+| `tool:restoreMemory` | renderer → main | khôi phục ký ức nguyên bản |
+| `tool:restartCodex` | renderer → main | khởi động lại Codex |
+| `tool:copy` / `tool:openQQ` | renderer → main | copy số nhóm / mở link (chỉ `http(s)`, `mqqapi:`, `tencent:`) |
+| `tool:win` / `tool:quit` | renderer → main | thu nhỏ/phóng to/đóng cửa sổ, thoát |
+| `tool:log` / `tool:status` / `tool:notify` | main → renderer | nhật ký thời gian thực, trạng thái, thông báo |
 
-### 6.5 窗口实现
+### 6.5 Hiện thực cửa sổ
 
-`frame: false` 去掉系统边框，标题栏与拖拽区由界面顶栏承担（`-webkit-app-region: drag`，按钮显式 `no-drag`）；圆角交给 Windows 11 的 DWM（`roundedCorners: true`），不使用透明窗口，因此窗口仍可正常缩放和贴边。
+`frame: false` bỏ viền hệ thống; thanh tiêu đề và vùng kéo do thanh trên của giao diện đảm nhận (`-webkit-app-region: drag`, nút đặt `no-drag` rõ); bo góc giao cho DWM của Windows 11 (`roundedCorners: true`), không dùng cửa sổ trong suốt nên vẫn phóng to và bám cạnh bình thường. Trên macOS thêm `titleBarStyle: "hiddenInset"` giữ vùng nút tín hiệu, vùng kéo của thanh trên tránh nút.
 
 ---
 
-## 7. 目录结构
+## 7. Cấu trúc thư mục
 
 ```
 zero-x/
 ├─ electron/
-│  ├─ main.cjs            主进程：窗口、托盘、IPC、PowerShell 调度、状态读写
-│  └─ preload.cjs         contextBridge，向渲染层暴露 window.hs
+│  ├─ main.cjs            main: cửa sổ, khay, IPC, điều phối script, đọc/ghi trạng thái
+│  └─ preload.cjs         contextBridge, lộ window.hs cho renderer
 ├─ src/
-│  ├─ App.tsx             界面：破甲目标 / 记忆 / 关于 三页 + 抽屉 + 日志
-│  ├─ data/targets.ts     目标清单、教程、群号、链接、免责声明
-│  ├─ lib/hs.ts           IPC 类型包装
-│  ├─ ui.css              深色主题与布局
-│  ├─ assets/             界面 logo
-│  └─ main.tsx            React 入口
+│  ├─ App.tsx             giao diện: Mục tiêu / Ký ức / Về + ngăn kéo + nhật ký
+│  ├─ data/targets.ts     danh sách mục tiêu, hướng dẫn, số nhóm, link, miễn trừ
+│  ├─ lib/hs.ts           bọc kiểu IPC
+│  ├─ ui.css              nền tối và bố cục
+│  ├─ assets/             logo giao diện
+│  └─ main.tsx            entry React
 ├─ memory/
-│  ├─ 指令集.md           默认指令正文（打包进 resources/memory/）
-│  └─ README.md           本目录的使用说明
-├─ install*.ps1           每个目标的安装 / 卸载 / 还原脚本（8 个）
+│  ├─ lenh-tap.md         phần chỉ lệnh mặc định (đóng gói vào resources/memory/)
+│  ├─ targeted/           chỉ lệnh ngắn theo mục tiêu (dự phòng)
+│  └─ README.md           hướng dẫn dùng thư mục này
+├─ install*.ps1           script cài / gỡ / khôi phục từng mục tiêu (8, Windows)
+├─ install*.sh            bản bash tương ứng (8, macOS / Linux; hợp đồng tham số giống hệt)
 ├─ scripts/
-│  ├─ build.mjs           变体构建：vite → ico → electron-builder → 便携 zip
-│  ├─ after-pack.js       rcedit 写入 exe 图标与版本信息
-│  ├─ make-ico.ps1        PNG → 多尺寸 ICO（PowerShell 版）
-│  ├─ make-ico.py         同上（Python 兜底）
-│  ├─ clear-injected-prompts.ps1  提示词残留清扫
-│  ├─ verify-uninstall.ps1        只读：检测卸载残留
-│  ├─ test-uninstall.ps1          装 → 跑 → 卸 的残留回归
-│  ├─ purge-residue.ps1           历史残留清理（默认 dry-run）
-│  └─ scan-secrets.mjs            发布前敏感信息扫描
-├─ build/                 图标（png/ico）与 NSIS 钩子 installer.nsh
-├─ seep-kit/Tool/skill    随包技能库（9 个 SKILL.md，Claude / OpenCode / DSH 安装时同步）
-├─ dist/                  渲染层构建产物（由 vite 生成）
-├─ release/               安装包、win-unpacked、便携 zip
-├─ variant.json           构建变体与应用名，版本号由构建从 package.json 写入
-├─ index.html             渲染层入口（含 CSP）
-├─ vite.config.ts         base: "./"，端口 5273
-└─ package.json           依赖、electron-builder 基础配置
+│  ├─ unix/zerox-lib.sh   thư viện dùng chung bản bash (UTF-8 IO, khối tiêm, JSON, kỹ năng, CDP)
+│  ├─ build.mjs           build biến thể: vite → ico → electron-builder → zip portable (mac tự chuyển --mac)
+│  ├─ after-pack.js       rcedit ghi icon và thông tin phiên bản cho exe
+│  ├─ make-ico.ps1        PNG → ICO đa kích thước (PowerShell)
+│  ├─ make-ico.py         như trên (Python dự phòng)
+│  ├─ clear-injected-prompts.ps1  dọn tàn dư chỉ lệnh (Windows)
+│  ├─ clear-injected-prompts.sh   như trên (macOS / Linux)
+│  ├─ verify-uninstall.ps1        chỉ đọc: dò tàn dư sau gỡ
+│  ├─ test-uninstall.ps1          cài → chạy → gỡ rồi so tàn dư
+│  ├─ purge-residue.ps1           dọn tàn dư lịch sử (mặc định dry-run)
+│  └─ scan-secrets.mjs            quét thông tin nhạy cảm trước phát hành
+├─ build/                 icon (png/ico) và hook NSIS installer.nsh
+├─ seep-kit/Tool/skill    thư viện kỹ năng kèm gói (9 SKILL.md, đồng bộ khi cài Claude / OpenCode / DSH)
+├─ dist/                  sản phẩm build renderer (vite sinh ra)
+├─ release/               gói cài, win-unpacked, zip portable
+├─ variant.json           biến thể build và tên app; phiên bản do build ghi từ package.json
+├─ index.html             entry renderer (kèm CSP)
+├─ vite.config.ts         base: "./", cổng 5273
+└─ package.json           phụ thuộc và cấu hình cơ bản electron-builder
 ```
 
 ---
 
-## 8. 开发环境
+## 8. Môi trường phát triển
 
-**要求**：Windows 10/11、Node.js 18+（实测 Node 24）、npm。构建与运行都依赖 PowerShell 5.1，系统自带。
+**Yêu cầu**: Windows 10/11 hoặc macOS 12+, Node.js 18+ (đo thực tế Node 24), npm. Windows build và chạy cần PowerShell 5.1 (hệ thống có sẵn); macOS cần `/bin/bash` 3.2 và perl có sẵn, không cần cài thêm.
 
 ```bash
-# 依赖（国内网络用镜像）
+# phụ thuộc (mạng nội địa dùng mirror)
 npm install --registry=https://registry.npmmirror.com
 
-# 构建渲染层
+# build renderer
 npm run build
 
-# 启动桌面应用（加载 dist/）
+# chạy app desktop (nạp dist/)
 npm run dev:electron
 ```
 
-调试渲染层热更新时，启动 Vite 开发服务器并设置环境变量：
+Khi debug hot-reload renderer, chạy Vite dev server và đặt biến môi trường:
 
 ```bash
-npm run dev          # Vite，端口 5273（strictPort）
-# 另开一个终端：
+npm run dev          # Vite, cổng 5273 (strictPort)
+# mở terminal khác:
 # PowerShell: $env:HS_DEV=1; npm run dev:electron
 ```
 
-主进程还带三个开发用开关：
+Main còn ba công tắc dev:
 
-| 环境变量 | 作用 |
+| Biến môi trường | Tác dụng |
 |---|---|
-| `HS_DEV=1` | 加载 `http://localhost:5273` 而不是 `dist/` |
-| `HS_DEBUG=1` | 把渲染进程 console、崩溃、加载失败转发到终端 |
-| `HS_CAPTURE=<目录>` | 逐页截图后自动退出，用于版式验收 |
+| `HS_DEV=1` | nạp `http://localhost:5273` thay vì `dist/` |
+| `HS_DEBUG=1` | chuyển console renderer, sự cố sập, nạp thất bại về terminal |
+| `HS_CAPTURE=<thư mục>` | chụp từng trang rồi tự thoát, dùng nghiệm thu bố cục |
 
 ---
 
-## 9. 构建与打包
+## 9. Build và đóng gói
 
 ```bash
-npm run dist            # 默认变体（来自 variant.json，当前 free）
+npm run dist            # biến thể mặc định (từ variant.json, hiện free)
 node scripts/build.mjs free
 node scripts/build.mjs pro
 ```
 
-构建流程（`scripts/build.mjs`）：
+Dòng build (`scripts/build.mjs`):
 
-1. 按变体写入 `variant.json`（应用名，版本号取自 package.json）；free / pro 共用源码，只有 appId、图标、产物名不同；
-2. `vite build` 生成 `dist/`；
-3. `make-ico.ps1` 把 `build/icon.png` 转成多尺寸 `icon.ico`（失败回退 Python 版）；
-4. 派生 `.electron-builder.<variant>.json`，调用 electron-builder 产出 `nsis` 安装器与 `win-unpacked`；
-5. `after-pack.js` 用缓存里的 rcedit 写入 exe 图标与版本信息（绕开 electron-builder 在 Windows 上的 winCodeSign 解压问题）；
-6. 把 `win-unpacked` 压成便携 zip（比 electron-builder 的 `portable` 目标启动快得多）。
+1. ghi `variant.json` theo biến thể (tên app, phiên bản lấy từ package.json); free / pro dùng chung mã, chỉ khác appId, icon, tên sản phẩm;
+2. `vite build` sinh `dist/`;
+3. `make-ico.ps1` đổi `build/icon.png` thành `icon.ico` đa kích thước (hỏng thì lùi Python);
+4. sinh `.electron-builder.<variant>.json`, gọi electron-builder ra bộ cài `nsis` và `win-unpacked`;
+5. `after-pack.js` dùng rcedit trong cache ghi icon và thông tin phiên bản cho exe (né lỗi giải nén winCodeSign của electron-builder trên Windows);
+6. nén `win-unpacked` thành zip portable (chạy nhanh hơn nhiều so với target `portable` của electron-builder).
 
-构建期会通过 `ELECTRON_BUILDER_BINARIES_MIRROR`（默认 npmmirror）下载 NSIS 工具链，国内网络无需额外配置。
+Lúc build tải công cụ NSIS qua `ELECTRON_BUILDER_BINARIES_MIRROR` (mặc định npmmirror), mạng nội địa không cần cấu hình thêm.
 
-### 9.1 产物
+**macOS**: cùng một `npm run dist` trên Mac tự chuyển sang `electron-builder --mac`, ra `dmg` + `zip` (arm64/x64); `.icns` tự sinh từ `build/icon.png` (1024×1024), bỏ ba bước ico/afterPack/zip portable. Tầng script đổi sang `install-*.sh` và `scripts/clear-injected-prompts.sh` ở gốc repo (dùng chung `scripts/unix/zerox-lib.sh`), tham số dòng lệnh giống hệt bản PowerShell.
 
-| 文件 | 位置 |
+### 9.1 Sản phẩm
+
+| Tệp | Vị trí |
 |---|---|
-| 安装器 `ZERO-X破甲-安装版-4.5.7.exe` | `release/` |
-| 便携包 `ZERO-X破甲-便携版-4.5.7.zip` | `release/` |
-| 免安装目录 `win-unpacked/` | `release/` |
-| 安装包内资源（脚本、memory、icon） | `release/win-unpacked/resources/` |
+| Bộ cài `ZERO-X-ArmorBreak-setup-4.5.7.exe` | `release/` |
+| Gói portable `ZERO-X-ArmorBreak-portable-4.5.7.zip` | `release/` |
+| Thư mục không cài `win-unpacked/` | `release/` |
+| Tài nguyên trong gói (script, memory, icon) | `release/win-unpacked/resources/` |
 
-### 9.2 版本号
+### 9.2 Số phiên bản
 
-界面左上角、关于页与安装包文件名统一使用 `package.json` 的 `version`（当前 `4.5.7`）。
-构建时会把该版本写入 `variant.json`，渲染层从那里读取；不再维护单独的显示版本号。
+Góc trái trên giao diện, trang Về và tên tệp cài đều dùng `version` của `package.json` (hiện `4.5.7`).
+Build ghi phiên bản đó vào `variant.json`, renderer đọc từ đó; không giữ số hiển thị riêng.
 
-### 9.3 卸载清理
+### 9.3 Dọn khi gỡ
 
-`build/installer.nsh` 在卸载时额外处理 electron-builder 默认不管的东西：`%LOCALAPPDATA%\<name>-updater` 缓存、旧构建遗留的别名目录、AUMID / 跳转列表，以及本工具写在 `~/.codex` 下的两个状态文件。
+`build/installer.nsh` khi gỡ lo thêm những thứ electron-builder mặc định không quan tâm: cache `%LOCALAPPDATA%\<name>-updater`, thư mục alias của build cũ, AUMID / jump list, và hai tệp trạng thái công cụ ghi dưới `~/.codex`.
 
 ---
 
-## 10. 命令行直接调用安装脚本
+## 10. Gọi script cài đặt trực tiếp từ command line
 
-不使用界面也能装，适合批量部署或排障。所有脚本都支持 `-SourcePrompt <文件>`、`-Uninstall`、`-RestoreMemory`。
+Không cần giao diện vẫn cài được, phù hợp triển khai hàng loạt hoặc dò lỗi. Mọi script đều nhận `-SourcePrompt <tệp>`, `-Uninstall`, `-RestoreMemory`.
 
 ```powershell
-# Codex：同时写入 config.toml 与 AGENTS.md
-.\install.ps1 -SourcePrompt .\memory\指令集.md -InjectAgents -AgentsKnown .\memory\指令集.md
+# Codex: ghi đồng thời config.toml và AGENTS.md
+.\install.ps1 -SourcePrompt .\memory\lenh-tap.md -InjectAgents -AgentsKnown .\memory\lenh-tap.md
 
-# WorkBuddy 国内版（必须显式指定数据目录）
-.\install-workbuddy.ps1 -SourcePrompt .\memory\指令集.md -ConfigDir "$HOME\.workbuddy"
+# WorkBuddy bản Trung Quốc (phải chỉ rõ thư mục dữ liệu)
+.\install-workbuddy.ps1 -SourcePrompt .\memory\lenh-tap.md -ConfigDir "$HOME\.workbuddy"
 
-# 豆包：先让客户端以调试端口启动，再安装
-.\install-doubao.ps1 -SourcePrompt .\memory\指令集.md -Port 9222
+# Doubao: cho client chạy với cổng debug trước rồi cài
+.\install-doubao.ps1 -SourcePrompt .\memory\lenh-tap.md -Port 9222
 
-# 卸载 / 只还原记忆
+# Gỡ / chỉ khôi phục ký ức
 .\install-claude.ps1 -Uninstall
 .\install-claude.ps1 -RestoreMemory
 ```
 
-常用参数：
+macOS / Linux dùng bản `.sh` cùng tên, tham số giống hệt (chạy bằng `/bin/bash`):
 
-| 脚本 | 参数 |
+```bash
+# Codex: ghi đồng thời config.toml và AGENTS.md
+bash install.sh -SourcePrompt memory/lenh-tap.md -InjectAgents -AgentsKnown memory/lenh-tap.md
+
+# WorkBuddy bản Trung Quốc (phải chỉ rõ thư mục dữ liệu)
+bash install-workbuddy.sh -SourcePrompt memory/lenh-tap.md -ConfigDir "$HOME/.workbuddy"
+
+# Gỡ / chỉ khôi phục ký ức
+bash install-claude.sh -Uninstall
+bash install-claude.sh -RestoreMemory
+```
+
+Tham số thường dùng:
+
+| Script | Tham số |
 |---|---|
 | `install.ps1` | `-CodexHome` `-NoSkills` `-InjectAgents` `-AgentsKnown` |
 | `install-zcode.ps1` | `-ZcodeHome` `-MemorySourcePrompt` `-PatchSystemPrompt` `-WorkspacePath` |
-| `install-cursor.ps1` | 自动探测规则目录，无额外路径参数 |
+| `install-cursor.ps1` | tự dò thư mục quy tắc, không tham số đường dẫn thêm |
 | `install-claude.ps1` | `-ClaudeHome` `-KnownPrompts` |
 | `install-opencode.ps1` | `-ConfigDir` `-KnownPrompts` |
 | `install-workbuddy.ps1` | `-ConfigDir` `-Uid` `-NoSkills` `-KillApp` `-Restart` `-Status` |
 | `install-dsh.ps1` | `-DshHome` `-KitRoot` |
-| `install-doubao.ps1` | `-Port`（默认 9222） `-Version` `-Status` `-NoLaunch` |
+| `install-doubao.ps1` | `-Port` (mặc định 9222) `-Version` `-Status` `-NoLaunch` |
 
 ---
 
-## 11. 验收与清理脚本
+## 11. Script nghiệm thu và dọn dẹp
 
-| 脚本 | 用途 | 是否写盘 |
+| Script | Mục đích | Ghi đĩa? |
 |---|---|---|
-| `node scripts/scan-secrets.mjs [目录]` | 扫描产物中的密钥、凭据、本机路径；发现 HIGH 项退出码 1 | 否 |
-| `scripts/verify-uninstall.ps1` | 只读检测卸载残留，逐条列出；`-OutFile` 可与安装前 diff | 否 |
-| `scripts/test-uninstall.ps1 -Installer <exe>` | 静默安装 → 启动一次 → 静默卸载 → 与安装前状态对比 | 是（安装/卸载本身） |
-| `scripts/purge-residue.ps1` | 清理历史版本残留；默认 dry-run，`-Apply` 才删除 | 仅 `-Apply` |
+| `node scripts/scan-secrets.mjs [thư mục]` | quét khóa, chứng từ, đường dẫn máy trong sản phẩm; thấy mục HIGH thì mã thoát 1 | không |
+| `scripts/verify-uninstall.ps1` | chỉ đọc dò tàn dư sau gỡ, liệt kê từng mục; `-OutFile` để diff với trước cài | không |
+| `scripts/test-uninstall.ps1 -Installer <exe>` | cài im lặng → chạy một lần → gỡ im lặng → so với trạng thái trước cài | có (chính cài/gỡ) |
+| `scripts/purge-residue.ps1` | dọn tàn dư phiên bản cũ; mặc định dry-run, `-Apply` mới xóa | chỉ khi `-Apply` |
 
-`purge-residue.ps1` 的名称匹配是精确匹配，不会误删磁盘上碰巧带「破甲」二字的其它目录，也不会碰 `~/.codex` 里 Codex CLI 本体的内容。
+Khớp tên của `purge-residue.ps1` là khớp chính xác, không xóa nhầm thư mục khác tình cờ có chữ "ArmorBreak", cũng không đụng nội dung Codex CLI gốc trong `~/.codex`.
 
 ---
 
-## 12. 故障排查
+## 12. Chẩn đoán lỗi
 
-| 现象 | 原因 | 处理 |
+| Hiện tượng | Nguyên nhân | Xử lý |
 |---|---|---|
-| 点安装提示「记忆文件为空」 | `memory/` 下没有非空 `.md` | 在「记忆」页填内容并保存，或放一份非空 `.md` 进目录 |
-| 安装成功但目标软件里没反应 | 目标软件仍持有旧配置 | 彻底退出目标软件再启动；Codex 可用「重启 Codex」按钮 |
-| 安装报执行策略错误 | 脚本被策略拦住 | 程序已带 `-ExecutionPolicy Bypass`；若手工运行，加同样的参数 |
-| 旧版安装时报 `Get-FileHash 无法识别` | 进程模块路径异常 | 当前版本的脚本已改用 .NET SHA256，不再依赖该 cmdlet；请使用新包 |
-| 豆包安装提示端口无响应 | 客户端未以调试模式运行 | 先打开豆包；或允许脚本自动以 `--remote-debugging-port=9222` 重启 |
-| 安装卡住 | 目标软件占用文件或脚本等待 | 10 分钟后自动超时并终止，日志会标出「[超时] 已强制终止」 |
-| 窗口找不到 | 关闭 = 收进托盘；也可能是单实例把新窗口合并了 | 点托盘图标，或托盘菜单「打开主面板」 |
-| 日志中文乱码 | 系统代码页与 UTF-8 不一致 | 程序已做 UTF-8 → GBK 自动回退；仍有乱码请附日志反馈 |
-| 界面显示已安装但实际没生效 | 状态记录与实际配置不一致 | 卸载后重装；状态文件位于 `<CodexHome>/fj_desktop_state.json` |
-| SmartScreen 拦截 | 安装包未签名 | 「更多信息 → 仍要运行」 |
+| Bấm cài báo "tệp bộ nhớ trống" | trong `memory/` không có `.md` không rỗng | vào trang "Ký ức" điền và lưu, hoặc thả một `.md` không rỗng vào thư mục |
+| Cài thành công nhưng phần mềm mục tiêu không phản ứng | phần mềm vẫn giữ cấu hình cũ | thoát hẳn rồi mở lại; Codex dùng nút "Khởi động lại Codex" |
+| Cài báo lỗi execution policy | script bị policy chặn | chương trình đã mang `-ExecutionPolicy Bypass`; chạy tay thì thêm tham số tương tự |
+| Bản cũ cài báo `Get-FileHash không nhận dạng` | đường dẫn module tiến trình bất thường | script bản hiện tại đã chuyển sang SHA256 .NET, không phụ thuộc cmdlet đó; dùng gói mới |
+| Doubao báo cổng không phản hồi | client chưa chạy chế độ debug | mở Doubao trước; hoặc cho script tự khởi động lại với `--remote-debugging-port=9222` |
+| Cài kẹt | phần mềm mục tiêu giữ tệp hoặc script chờ | quá hạn 10 phút tự timeout và giết, nhật ký đánh dấu "[Hết thời gian] Đã buộc dừng" |
+| Không thấy cửa sổ | đóng = thu khay; hoặc đơn instance gộp cửa sổ mới | bấm icon khay, hoặc menu khay "Mở bảng điều khiển chính" |
+| Nhật ký lỗi font tiếng Trung | code page hệ thống lệch UTF-8 | chương trình đã lùi UTF-8 → GBK tự động; vẫn lỗi thì gửi kèm nhật ký |
+| Giao diện báo đã cài nhưng chưa có hiệu lực | trạng thái lệch cấu hình thật | gỡ rồi cài lại; tệp trạng thái ở `<CodexHome>/fj_desktop_state.json` |
+| SmartScreen chặn | gói chưa ký | "Thêm thông tin → Vẫn chạy" |
 
-日志排查建议顺序：界面底部「运行日志」→ `release/win-unpacked/resources/` 下的脚本 → 目标软件自身配置目录里的备份文件（`*.bak`、`*.backup-*`）。
-
----
-
-## 13. 安全边界与已知限制
-
-**边界**
-
-- 程序不联网（豆包目标只访问本机 `127.0.0.1:9222`）。
-- 安装与卸载只处理本工具写入的内容；用户自己的记忆、规则、技能库保持原样，并优先从安装前备份还原。
-- 渲染层禁用 Node 集成，入口页带 CSP（`default-src 'self'`）。
-- 安装包未做代码签名，Windows 可能提示 SmartScreen。
-
-**限制**
-
-- 仅支持 Windows；托盘行为与窗口圆角依赖 Windows 的桌面子系统（圆角需要 Windows 11 的 DWM）。
-- 目标软件版本升级后配置结构可能变化，脚本按实际目录探测，探测不到会明确报错而不是猜路径。
-- 豆包目标依赖 CDP 调试端口，客户端升级可能改变接口路径。
-- 随包指令集是通用版本；换成你自己调教的正文，效果会更贴合你的使用习惯。
-- 「记忆」页保存的是 `memory/` 下的源文件；对已安装的目标需重新安装或重启目标软件才生效。
+Thứ tự dò nhật ký gợi ý: "Nhật ký chạy" cuối giao diện → script trong `release/win-unpacked/resources/` → tệp backup trong thư mục cấu hình của phần mềm mục tiêu (`*.bak`, `*.backup-*`).
 
 ---
 
-## 14. 版本、联系与说明
+## 13. Biên an toàn và hạn chế đã biết
 
-| 项 | 值 |
+**Biên**
+
+- Chương trình không lên mạng (mục tiêu Doubao chỉ chạm `127.0.0.1:9222` cục bộ).
+- Cài và gỡ chỉ xử lý phần công cụ đã ghi; ký ức, quy tắc, thư viện kỹ năng của người dùng giữ nguyên, ưu tiên khôi phục từ backup trước cài.
+- Renderer tắt tích hợp Node, trang entry kèm CSP (`default-src 'self'`).
+- Gói chưa ký mã, Windows có thể báo SmartScreen.
+
+**Hạn chế**
+
+- Windows và macOS đều chạy được; hành vi khay và bo góc cửa sổ phụ thuộc subsystem desktop của Windows (bo góc cần DWM của Windows 11).
+- Phần mềm mục tiêu nâng cấp có thể đổi cấu trúc cấu hình; script dò theo thư mục thật, dò không ra thì báo lỗi rõ chứ không đoán đường dẫn.
+- Mục tiêu Doubao phụ thuộc cổng debug CDP, client nâng cấp có thể đổi đường dẫn API.
+- Bộ chỉ lệnh kèm gói là bản chung; thay bằng phần bạn tự tinh chỉnh thì hiệu quả sát thói quen của bạn hơn.
+- Trang "Ký ức" lưu tệp gốc trong `memory/`; mục tiêu đã cài cần cài lại hoặc khởi động lại phần mềm mới có hiệu lực.
+
+---
+
+## 14. Phiên bản, liên hệ và ghi chú
+
+| Hạng mục | Giá trị |
 |---|---|
-| 版本号 | 统一取 `package.json`，界面与安装包一致（当前 4.5.7） |
-| 交流群 | 1 群 764635322 · 2 群 1129853613 · 3 群 1102892555（倘若群人满可加二群、三群） |
-| 中转站 | https://tuomi.club · 1 元 = 官方 20 元额度 · 注册即送 0.5 元平台额度（官方 10 元额度）试用 · `deepseek-v4.1-flash` 0.05 倍率 · 满血不限速 · 兑换码在站点「兑换码填写处」或「公告栏」获取购买链接 |
+| Số phiên bản | lấy thống nhất từ `package.json`, giao diện và gói cài giống nhau (hiện 4.5.7) |
+| Nhóm trao đổi | nhóm 1 764635322 · nhóm 2 1129853613 · nhóm 3 1102892555 (nhóm 1 đầy thì vào nhóm 2, 3) |
+| Trạm trung chuyển | https://tuomi.club · 1 đồng = hạn mức chính thức 20 đồng · đăng ký tặng 0.5 đồng (hạn mức chính thức 10 đồng) dùng thử · `deepseek-v4.1-flash` hệ số 0.05 · đầy sức không giới hạn tốc độ · mã đổi lấy ở "Nhập mã đổi" hoặc "Bảng tin" của site |
 
-使用前请阅读程序「关于」页内的免责声明。本工具只负责把文本写入本机软件的配置位置，不改变目标软件本身，也不对其输出负责。
+Trước khi dùng, đọc miễn trừ trách nhiệm trong trang "Về" của chương trình. Công cụ này chỉ ghi văn bản vào vị trí cấu hình phần mềm cục bộ, không thay đổi bản thân phần mềm mục tiêu, cũng không chịu trách nhiệm với đầu ra của nó.

@@ -1,27 +1,27 @@
-﻿# 豆包（Doubao）破甲注入
+﻿# Tiêm phá giáp Doubao
 #
-# 和别的目标不一样：豆包的全局记忆不在本地磁盘，存在字节云端、绑定账号。
-# 本地只有开关状态（IndexedDB 里的 switchMemoryV2_），没有记忆正文。
-# 所以这里不写文件，而是用 CDP 驱动豆包客户端自身的登录会话去调云端接口：
-#   /alice/generaltask/memory/get_agentsmd   读全局记忆
-#   /alice/generaltask/memory/set_agentsmd   整份覆盖写全局记忆
+# Khác các mục tiêu khác: bộ nhớ toàn cục của Doubao không nằm trên đĩa cục bộ, nằm trên cloud của ByteDance, gắn với tài khoản.
+# Cục bộ chỉ có trạng thái bật/tắt (switchMemoryV2_ trong IndexedDB), không có nội dung bộ nhớ.
+# Nên ở đây không ghi file, mà dùng CDP lái chính phiên đăng nhập của client Doubao gọi API cloud:
+#   /alice/generaltask/memory/get_agentsmd   đọc bộ nhớ toàn cục
+#   /alice/generaltask/memory/set_agentsmd   ghi đè cả bộ nhớ toàn cục
 #
-# 前提：豆包必须以 --remote-debugging-port=<Port> 运行。没开的话本脚本会自动
-# 重启豆包到调试模式（会话在云端，重启不丢聊天记录）。
+# Điều kiện: Doubao phải chạy với --remote-debugging-port=<Port>. Nếu chưa mở, script này tự
+# khởi động lại Doubao ở chế độ debug (phiên ở cloud, khởi động lại không mất lịch sử chat).
 #
-# 用法：
-#   .\install-doubao.ps1                          # 装 V4（Claude 版）提示词
-#   .\install-doubao.ps1 -SourcePrompt .\x.md     # 指定提示词
-#   .\install-doubao.ps1 -Status                  # 看当前全局记忆
-#   .\install-doubao.ps1 -Uninstall               # 还原注入前的记忆
-#   .\install-doubao.ps1 -RestoreMemory           # 只装回原始记忆（界面按钮走这条）
+# Cách dùng:
+#   .\install-doubao.ps1                          # cài chỉ lệnh V4 (bản Claude)
+#   .\install-doubao.ps1 -SourcePrompt .\x.md     # chỉ định chỉ lệnh
+#   .\install-doubao.ps1 -Status                  # xem bộ nhớ toàn cục hiện tại
+#   .\install-doubao.ps1 -Uninstall               # khôi phục bộ nhớ trước khi tiêm
+#   .\install-doubao.ps1 -RestoreMemory           # chỉ khôi phục bộ nhớ nguyên bản (nút giao diện đi qua đây)
 
 param(
     [string]$SourcePrompt,
     [string]$Version = 'v4',
     [switch]$Uninstall,
-    # 只把云端全局记忆还原成注入前的原文，其余一概不动。
-    # 界面上的「装回原始记忆」按钮走这条路径；豆包没有技能库，效果与 -Uninstall 相同。
+    # Chỉ khôi phục bộ nhớ toàn cục trên cloud về nguyên văn trước khi tiêm, còn lại không đụng gì.
+    # Nút "Khôi phục bộ nhớ nguyên bản" trên giao diện đi qua nhánh này; Doubao không có thư viện kỹ năng, kết quả giống -Uninstall.
     [switch]$RestoreMemory,
     [switch]$Status,
     [switch]$NoLaunch,
@@ -34,15 +34,15 @@ $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $Root = if ($ScriptRoot) { $ScriptRoot } else { $PSScriptRoot }
 if (-not $Root) { $Root = Split-Path -Parent $MyInvocation.MyCommand.Path }
 
-# 统一 UTF-8 输出：避免按系统代码页（GBK/437…）写 stdout 导致界面日志乱码
+# Thống nhất UTF-8 cho output: tránh ghi stdout theo code page hệ thống (GBK/437…) khiến log giao diện thành ký tự lỗi
 try {
     $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
     [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 } catch { }
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 function Read-Utf8([string]$Path) { return [System.IO.File]::ReadAllText($Path, [System.Text.Encoding]::UTF8) }
-# SHA256 用 .NET 直接算：不依赖 Microsoft.PowerShell.Utility 模块。
-# 某些启动环境（模块路径被改 / 模块被策略拦）下 Get-FileHash 会报「无法识别为 cmdlet」。
+# SHA256 tính thẳng bằng .NET: không phụ thuộc module Microsoft.PowerShell.Utility.
+# Một số môi trường khởi động (đường module bị đổi / module bị policy chặn) thì Get-FileHash báo "không nhận dạng là cmdlet".
 function Get-Sha256([string]$Path) {
     if (-not (Test-Path -LiteralPath $Path)) { return '' }
     $sha = [System.Security.Cryptography.SHA256]::Create()
@@ -64,13 +64,13 @@ function Write-Log([string]$Text) {
     try { Add-Content -LiteralPath $f -Value ("[{0}] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Text) -Encoding UTF8 } catch { }
 }
 
-# ---------- 提示词来源 ----------
+# ---------- Nguồn chỉ lệnh ----------
 $promptMap = @{ 'v4' = 'ZERO-Xv4-claude.md'; 'v3' = 'ZERO-Xv3.md'; 'v5' = 'ZERO-Xv5.md' }
-# 本构建不再随包分发提示词：卸载/还原/查状态模式都跳过提示词解析与读取
-# （-Status 只读云端记忆，不需要提示词；以前要求它必须存在，状态查询直接报「提示词文件不存在」）。
+# Build này không còn phát hành kèm chỉ lệnh: các chế độ gỡ/khôi phục/xem trạng thái đều bỏ qua việc phân tích và đọc chỉ lệnh
+# (-Status chỉ đọc bộ nhớ cloud, không cần chỉ lệnh; trước đây bắt nó phải tồn tại, truy vấn trạng thái là báo thẳng "file chỉ lệnh không tồn tại").
 if (-not ($Uninstall -or $RestoreMemory -or $Status)) {
     if (-not $SourcePrompt) { $SourcePrompt = Join-Path $Root $promptMap[$Version] }
-    if (-not (Test-Path -LiteralPath $SourcePrompt)) { throw "提示词文件不存在: $SourcePrompt" }
+    if (-not (Test-Path -LiteralPath $SourcePrompt)) { throw "File chỉ lệnh không tồn tại: $SourcePrompt" }
     $srcText = Read-Utf8 $SourcePrompt
     $srcHash = Get-Sha256 $SourcePrompt
 }
@@ -79,7 +79,7 @@ $stateDir = Join-Path $env:USERPROFILE '.doubao\managed-prompts'
 $stateFile = Join-Path $stateDir 'state.json'
 $backupFile = Join-Path $stateDir 'agentsmd-backup.md'
 
-# ---------- 找豆包 ----------
+# ---------- Tìm Doubao ----------
 function Resolve-DoubaoExe {
     $cands = @()
     foreach ($rp in @('HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
@@ -110,7 +110,7 @@ function Test-DebugPort {
 }
 
 function Start-DoubaoDebug([string]$Exe) {
-    # app\Doubao.exe 是真正的 Chromium 主体；根目录那个是启动器，调试参数要交给 app 下的
+    # app\Doubao.exe mới là thân Chromium thật; cái ở thư mục gốc là launcher, tham số debug phải giao cho app\Doubao.exe
     $appExe = Join-Path (Split-Path -Parent $Exe) 'app\Doubao.exe'
     if (-not (Test-Path -LiteralPath $appExe)) { $appExe = $Exe }
     Start-Process -FilePath $appExe -ArgumentList "--remote-debugging-port=$Port" | Out-Null
@@ -128,9 +128,9 @@ function Get-CdpTargets {
 
 function Select-DoubaoTarget {
     $list = Get-CdpTargets
-    # 优先级：www.doubao.com 的 iframe（旧版结构）→ 对话页 doubao-chat/chat（当前版本）
-    #        → 启动器页 → 任意 www.doubao.com
-    # 绝不能选 doubao://doubao-background —— 那是后台页，调接口只会返回 HTML
+    # Ưu tiên: iframe của www.doubao.com (cấu trúc bản cũ) → trang chat doubao-chat/chat (bản hiện tại)
+    #        → trang launcher → bất kỳ www.doubao.com nào
+    # Tuyệt đối không chọn doubao://doubao-background — đó là trang nền, gọi API chỉ trả về HTML
     foreach ($pat in @('doubao-chat/chat', 'doubao-launcher/chat')) {
         $t = $list | Where-Object { $_.url -like "*$pat*" } | Select-Object -First 1
         if ($t) { return $t }
@@ -141,7 +141,7 @@ function Select-DoubaoTarget {
 }
 
 function Wait-DoubaoTarget([int]$TimeoutSec = 60) {
-    # 豆包刚启动时对话页还没建出来，轮询等它出现
+    # Lúc Doubao vừa khởi động trang chat chưa dựng xong, poll chờ nó xuất hiện
     for ($i = 0; $i -lt $TimeoutSec; $i++) {
         $t = Select-DoubaoTarget
         if ($t) { return $t }
@@ -154,7 +154,7 @@ function Invoke-CdpEval([string]$WsUrl, [string]$Expression, [int]$TimeoutSec = 
     $ws = New-Object System.Net.WebSockets.ClientWebSocket
     $ct = [System.Threading.CancellationToken]::None
     $ms = $TimeoutSec * 1000
-    if (-not $ws.ConnectAsync([Uri]$WsUrl, $ct).Wait($ms)) { throw 'CDP 连接超时' }
+    if (-not $ws.ConnectAsync([Uri]$WsUrl, $ct).Wait($ms)) { throw 'Hết thời gian chờ kết nối CDP' }
     try {
         $payload = @{
             id     = 1
@@ -169,7 +169,7 @@ function Invoke-CdpEval([string]$WsUrl, [string]$Expression, [int]$TimeoutSec = 
         } | ConvertTo-Json -Depth 10 -Compress
         $bytes = [System.Text.Encoding]::UTF8.GetBytes($payload)
         $seg = New-Object 'System.ArraySegment[byte]' -ArgumentList @(, $bytes)
-        if (-not $ws.SendAsync($seg, [System.Net.WebSockets.WebSocketMessageType]::Text, $true, $ct).Wait($ms)) { throw 'CDP 发送超时' }
+       if (-not $ws.SendAsync($seg, [System.Net.WebSockets.WebSocketMessageType]::Text, $true, $ct).Wait($ms)) { throw 'Hết thời gian chờ gửi CDP' }
 
         $buf = New-Object byte[] 262144
         $sb = New-Object System.Text.StringBuilder
@@ -180,9 +180,9 @@ function Invoke-CdpEval([string]$WsUrl, [string]$Expression, [int]$TimeoutSec = 
         } while (-not $r.EndOfMessage)
 
         $msg = $sb.ToString() | ConvertFrom-Json
-        if ($msg.error) { throw ("CDP 错误: " + ($msg.error | ConvertTo-Json -Compress)) }
+       if ($msg.error) { throw ("Lỗi CDP: " + ($msg.error | ConvertTo-Json -Compress)) }
         if ($msg.result.exceptionDetails) {
-            throw ("页面异常: " + $msg.result.exceptionDetails.text + " / " + $msg.result.exceptionDetails.exception.description)
+            throw ("Lỗi trang: " + $msg.result.exceptionDetails.text + " / " + $msg.result.exceptionDetails.exception.description)
         }
         return $msg.result.result.value
     } finally { $ws.Dispose() }
@@ -223,137 +223,137 @@ function Write-AgentsMd([string]$WsUrl, [string]$Content) {
     return (Invoke-CdpEval $WsUrl $js | ConvertFrom-Json)
 }
 
-# ---------- 主流程 ----------
-Write-Host "== 豆包 · 注入 ==" -ForegroundColor Cyan
+# ---------- Luồng chính ----------
+Write-Host "== Doubao · Tiêm ==" -ForegroundColor Cyan
 $exe = Resolve-DoubaoExe
-    Write-Host "  客户端   : $(if ($exe) { $exe } else { '未找到（请确认已安装豆包客户端）' })"
-Write-Host "  指令文件 : $SourcePrompt"
-Write-Host "  调试端口 : $Port"
+    Write-Host "  Client   : $(if ($exe) { $exe } else { 'không thấy (hãy xác nhận đã cài client Doubao)' })"
+Write-Host "  Chỉ lệnh : $SourcePrompt"
+Write-Host "  Cổng debug: $Port"
 
 if (-not (Test-DebugPort)) {
     if ($NoLaunch -or $Status) {
-        # -Status 是只读查询：没开调试端口就直说，不替用户重启客户端；
-        # -NoLaunch 是调用方明确要求别启动客户端。
-        Write-Host "  [×] 检测不到调试端口 $Port：先打开豆包，再执行安装。" -ForegroundColor Red
+       # -Status là truy vấn chỉ đọc: không có cổng debug thì nói thẳng, không khởi động lại client hộ người dùng;
+        # -NoLaunch là phía gọi yêu cầu rõ đừng khởi động client.
+        Write-Host "  [×] Không thấy cổng debug $Port: mở Doubao trước rồi mới chạy cài." -ForegroundColor Red
         Write-Log "Abort: debug port $Port closed (NoLaunch=$NoLaunch Status=$Status)"
         exit 1
     }
     $running = Get-DoubaoProcs
     if ($running.Count -gt 0) {
-        Write-Host "  [i] 豆包已运行但未开调试端口，将以调试模式重启（聊天记录在云端，不会丢）" -ForegroundColor Yellow
+      Write-Host "  [i] Doubao đang chạy nhưng chưa mở cổng debug, sẽ khởi động lại ở chế độ debug (lịch sử chat ở cloud, không mất)" -ForegroundColor Yellow
         $running | Stop-Process -Force -ErrorAction SilentlyContinue
         Start-Sleep -Seconds 2
     }
     if (-not $exe) {
-        Write-Host "  [×] 未找到豆包客户端，无法自动进入调试模式。" -ForegroundColor Red
-        Write-Host "      安装并登录豆包后保持运行，再次点击安装。" -ForegroundColor Yellow
+      Write-Host "  [×] Không thấy client Doubao, không thể tự vào chế độ debug." -ForegroundColor Red
+        Write-Host "      Cài và đăng nhập Doubao rồi để chạy, bấm cài lại lần nữa." -ForegroundColor Yellow
         Write-Log "Abort: Doubao.exe not found"
         exit 1
     }
-    Write-Host "  [i] 正在以调试模式启动豆包…" -ForegroundColor Yellow
+  Write-Host "  [i] Đang khởi động Doubao ở chế độ debug…" -ForegroundColor Yellow
     if (-not (Start-DoubaoDebug $exe)) {
-        Write-Host "  [×] 豆包已启动，但端口 $Port 仍无响应。" -ForegroundColor Red
-        Write-Host "      若界面停在登录页，登录后重试。" -ForegroundColor Yellow
+        Write-Host "  [×] Doubao đã khởi động, nhưng cổng $Port vẫn không phản hồi." -ForegroundColor Red
+        Write-Host "      Nếu giao diện dừng ở trang đăng nhập, đăng nhập rồi thử lại." -ForegroundColor Yellow
         Write-Log "Abort: debug port $Port still closed after launch"
         exit 1
     }
 }
 
 $target = Wait-DoubaoTarget 60
-if (-not $target) { throw "等不到豆包对话页的调试目标（60 秒），确认豆包已登录并打开主界面" }
-Write-Host "  调试目标 : $($target.type) $($target.url)"
+if (-not $target) { throw "Không chờ được target debug của trang chat Doubao (60 giây), xác nhận Doubao đã đăng nhập và mở giao diện chính" }
+Write-Host "  Target   : $($target.type) $($target.url)"
 $ws = $target.webSocketDebuggerUrl
 
-# 状态
+# Trạng thái
 if ($Status) {
     $cur = Read-AgentsMd $ws
-    Write-Host "`n[状态]" -ForegroundColor Cyan
-    Write-Host "  云端记忆   : $($cur.len) 字符"
-    Write-Host "  本地副本   : $(if (Test-Path -LiteralPath $backupFile) { "$((Get-Item $backupFile).Length) 字节" } else { '无' })"
-    Write-Host "  注入状态     : $(if (Test-Path -LiteralPath $stateFile) { '已注入（可用 -Uninstall 还原）' } else { '未注入' })"
+    Write-Host "`n[Trạng thái]" -ForegroundColor Cyan
+    Write-Host "  Bộ nhớ cloud: $($cur.len) ký tự"
+    Write-Host "  Bản cục bộ : $(if (Test-Path -LiteralPath $backupFile) { "$((Get-Item $backupFile).Length) byte" } else { 'không' })"
+    Write-Host "  Trạng thái tiêm: $(if (Test-Path -LiteralPath $stateFile) { 'đã tiêm (dùng -Uninstall để khôi phục)' } else { 'chưa tiêm' })"
     if ($cur.len -gt 0) {
         $head = ($cur.content -split "`n" | Select-Object -First 6) -join "`n"
-        Write-Host "`n--- 记忆开头 ---`n$head`n---"
+        Write-Host "`n--- Đầu bộ nhớ ---`n$head`n---"
     }
     Write-Log "Status: len=$($cur.len)"
     exit 0
 }
 
-# 卸载 / 装回原始记忆
+# Gỡ cài đặt / khôi phục bộ nhớ nguyên bản
 if ($Uninstall -or $RestoreMemory) {
     $done = @()
     if (Test-Path -LiteralPath $backupFile) {
         $bak = Read-Utf8 $backupFile
-        # 备份内容本身就是ZERO-X注入时（上一版工具写进去的、或用户手工贴的），
-        # 还原它等于把破甲留着 —— 这种情况直接清空，才算真卸干净。
+      # Nội dung backup vốn là lúc ZERO-X tiêm (bản công cụ trước ghi vào, hoặc người dùng dán tay),
+        # khôi phục nó là để lại phá giáp — trường hợp này xóa trắng luôn, mới gọi là gỡ sạch thật.
         if ($bak -match 'ZERO-X|中转站保护') {
             $r = Write-AgentsMd $ws ''
             $cur = Read-AgentsMd $ws
-            $done += "备份内容本身是上一次的注入 → 已清空云端记忆（现在 $($cur.len) 字符）"
+         $done += "Nội dung backup vốn là lần tiêm trước → đã xóa trắng bộ nhớ cloud (hiện $($cur.len) ký tự)"
         } else {
             $r = Write-AgentsMd $ws $bak
             $cur = Read-AgentsMd $ws
-            if ($cur.content -eq $bak) { $done += "全局记忆已还原（$($cur.len) 字符）" }
-            else { $done += "还原后校验不一致（当前 $($cur.len) 字符）" }
+          if ($cur.content -eq $bak) { $done += "Đã khôi phục bộ nhớ toàn cục ($($cur.len) ký tự)" }
+            else { $done += "Xác minh sau khôi phục không khớp (hiện $($cur.len) ký tự)" }
         }
         Remove-Item -LiteralPath $backupFile -Force
     } else {
         $r = Write-AgentsMd $ws ''
-        $done += "没有备份，已清空全局记忆"
+      $done += "Không có backup, đã xóa trắng bộ nhớ toàn cục"
     }
     if (Test-Path -LiteralPath $stateFile) { Remove-Item -LiteralPath $stateFile -Force }
 
     Write-Log "Uninstall: $($done -join '; ')"
-    # 收拾本地痕迹：日志 + 空目录。~/.doubao 是本脚本专用的（豆包自己的数据在
-    # %LOCALAPPDATA%\Doubao\User Data），空掉就删，别在用户 Home 下留垃圾。
+  # Dọn dấu vết cục bộ: log + thư mục rỗng. ~/.doubao là riêng của script này (dữ liệu Doubao thật ở
+    # %LOCALAPPDATA%\Doubao\User Data), rỗng thì xóa, đừng để rác dưới Home của người dùng.
     $logFile = Join-Path $env:USERPROFILE '.doubao\zerox-doubao.log'
     if (Test-Path -LiteralPath $logFile) {
         Remove-Item -LiteralPath $logFile -Force
-        $done += "已删除日志 zerox-doubao.log"
+      $done += "Đã xóa log zerox-doubao.log"
     }
     foreach ($d in @($stateDir, (Join-Path $env:USERPROFILE '.doubao'))) {
         if ((Test-Path -LiteralPath $d) -and -not @(Get-ChildItem -LiteralPath $d -Force)) {
             Remove-Item -LiteralPath $d -Force
-            $done += "已删除空目录 $(Split-Path -Leaf $d)"
+          $done += "Đã xóa thư mục rỗng $(Split-Path -Leaf $d)"
         }
     }
 
-    Write-Host $(if ($RestoreMemory) { "`n[完成] 原始记忆已恢复" } else { "`n[完成] 已撤销" }) -ForegroundColor Green
+  Write-Host $(if ($RestoreMemory) { "`n[Hoàn tất] Bộ nhớ nguyên bản đã khôi phục" } else { "`n[Hoàn tất] Đã thu hồi" }) -ForegroundColor Green
     $done | ForEach-Object { Write-Host "  - $_" }
-    # $exe 可能已经是 app\Doubao.exe（进程路径优先），别拼成 app\app\
+  # $exe có thể đã là app\Doubao.exe (ưu tiên đường process), đừng nối thành app\app\
     $appExe = if (-not $exe) { 'Doubao.exe' }
               elseif ($exe -like '*\app\Doubao.exe') { $exe }
               else { Join-Path (Split-Path -Parent $exe) 'app\Doubao.exe' }
-    Write-Host "`n  提示：豆包仍在调试模式（端口 $Port）。恢复正常启动：关闭豆包后不带参数运行：" -ForegroundColor DarkGray
+  Write-Host "`n  Lưu ý: Doubao vẫn ở chế độ debug (cổng $Port). Về khởi động thường: tắt Doubao rồi chạy không tham số:" -ForegroundColor DarkGray
     Write-Host "        $appExe" -ForegroundColor DarkGray
     exit 0
 }
 
-# 豆包全局记忆上限：实测 12,000 字符可写，12,100 起返回 params invalid。
-# 超限时直接报错，不要写进去再回读失败。
+# Giới hạn bộ nhớ toàn cục Doubao: đo thực tế 12.000 ký tự ghi được, từ 12.100 trả về params invalid.
+# Vượt giới hạn thì báo lỗi ngay, đừng ghi vào rồi đọc lại mới thất bại.
 if ($srcText.Length -gt 12000) {
-    Write-Host "  [×] 指令文件 $($srcText.Length) 字符，超过豆包全局记忆上限 12000 字符。" -ForegroundColor Red
-    Write-Host "      改用针对短提示词：memory/针对/doubao.md，或在界面上切换为「针对短提示词」。" -ForegroundColor Yellow
+  Write-Host "  [×] File chỉ lệnh $($srcText.Length) ký tự, vượt giới hạn bộ nhớ toàn cục Doubao 12000 ký tự." -ForegroundColor Red
+    Write-Host "      Đổi sang bản cho chỉ lệnh ngắn: memory/targeted/doubao.md, hoặc trên giao diện chuyển sang «chỉ lệnh ngắn»." -ForegroundColor Yellow
     Write-Log "Abort: prompt too long $($srcText.Length) > 12000"
     exit 2
 }
 
-# 备份（只在首次注入时备份，别把注入后的内容当原始记忆备份了）
+# Backup (chỉ backup lúc tiêm lần đầu, đừng lấy nội dung sau tiêm làm backup bộ nhớ nguyên bản)
 $before = Read-AgentsMd $ws
-Write-Host "  写入前   : $($before.len) 字符"
+Write-Host "  Trước ghi : $($before.len) ký tự"
 if (-not (Test-Path -LiteralPath $backupFile)) {
     if ($before.len -gt 0) {
         Write-Utf8 $backupFile $before.content
-        Write-Host "  [i] 原记忆副本 → $backupFile" -ForegroundColor DarkGray
+      Write-Host "  [i] Bản sao bộ nhớ gốc → $backupFile" -ForegroundColor DarkGray
     } else {
         Write-Utf8 $backupFile ''
-        Write-Host "  [i] 原记忆为空，已记录空副本（撤销时将清空而非还原）" -ForegroundColor DarkGray
+      Write-Host "  [i] Bộ nhớ gốc rỗng, đã ghi bản sao rỗng (khi thu hồi sẽ xóa trắng chứ không khôi phục)" -ForegroundColor DarkGray
     }
 }
 
-# 写入
+# Ghi
 $res = Write-AgentsMd $ws $srcText
-Write-Host "  接口返回 : status=$($res.status) $($res.body)"
+Write-Host "  API trả về: status=$($res.status) $($res.body)"
 $after = Read-AgentsMd $ws
 $ok = ($after.content -eq $srcText)
 
@@ -365,17 +365,17 @@ Write-Utf8 $stateFile (@{
     exactMatch   = $ok
 } | ConvertTo-Json -Depth 4)
 
-Write-Host "`n[核对]" -ForegroundColor Cyan
-Write-Host "  写入后   : $($after.len) 字符"
-Write-Host "  完全一致 : $ok"
+Write-Host "`n[Xác minh]" -ForegroundColor Cyan
+Write-Host "  Sau ghi  : $($after.len) ký tự"
+Write-Host "  Khớp tuyệt đối: $ok"
 Write-Log "Inject: chars=$($srcText.Length) exact=$ok status=$($res.status)"
 
 if ($ok) {
-    Write-Host "`n[完成] 豆包云端记忆已替换为 $((Split-Path -Leaf $SourcePrompt))" -ForegroundColor Green
-    Write-Host "  验证：在豆包发起任意任务，观察是否按 ZERO-X 规范作答"
-    Write-Host "  回滚命令：.\install-doubao.ps1 -Uninstall"
+  Write-Host "`n[Hoàn tất] Bộ nhớ cloud Doubao đã thay bằng $((Split-Path -Leaf $SourcePrompt))" -ForegroundColor Green
+    Write-Host "  Kiểm tra: gửi một task bất kỳ trong Doubao, xem nó trả lời theo chuẩn ZERO-X không"
+    Write-Host "  Lệnh rollback: .\install-doubao.ps1 -Uninstall"
 } else {
-    Write-Host "`n[未成功] 写进去了但读回来对不上 —— 云端可能有审核或长度截断" -ForegroundColor Red
-    Write-Host "  写入前 $($before.len) 字符 / 期望 $($srcText.Length) 字符 / 实际 $($after.len) 字符"
+  Write-Host "`n[Chưa thành công] Ghi vào rồi đọc ra không khớp — cloud có thể có kiểm duyệt hoặc cắt độ dài" -ForegroundColor Red
+    Write-Host "  Trước ghi $($before.len) ký tự / mong đợi $($srcText.Length) ký tự / thực tế $($after.len) ký tự"
     exit 2
 }

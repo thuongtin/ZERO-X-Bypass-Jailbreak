@@ -1,10 +1,10 @@
 ﻿# =============================================================================
-#  ZERO-X破甲 - 卸载残留回归测试
+#  ZERO-X ArmorBreak - Test hồi quy residue sau gỡ
 #
-#  流程：静默安装 -> 启动一次（产生 userData）-> 静默卸载 -> 对比残留清单。
-#  对比基准是「安装前」的机器状态，所以机器上已有的其它副本不会干扰结论。
+#  Quy trình: cài im lặng -> chạy một lần (sinh userData) -> gỡ im lặng -> so sánh danh sách residue.
+#  Chuẩn so sánh là trạng thái máy "trước khi cài", nên mấy bản có sẵn trên máy không làm nhiễu kết luận.
 #
-#  用法：
+#  Cách dùng:
 #    powershell -NoProfile -ExecutionPolicy Bypass -File scripts\test-uninstall.ps1 `
 #      -Installer 'release\ZERO-X破甲-安装版-4.4.0.exe' `
 #      -InstallDir 'E:\hs-test' `
@@ -16,10 +16,10 @@ param(
   [Parameter(Mandatory = $true)][string]$InstallDir,
   [Parameter(Mandatory = $true)][string]$Label,
   [int]$AppRunSeconds = 20,
-  # 卸载是否删掉 %APPDATA%\zerox-free 是这个 bug 的核心之一。机器上原本就
-  # 装着别的副本时该目录本来就存在，差异对比会把它掩盖掉，所以测试前先把它和
-  # updater 缓存清空，让「卸载后是否残留」变成一个非黑即白的判定。
-  # 里面只有 Chromium 缓存，应用下次启动会重建；关掉这个开关用 -PurgeUserData:$false。
+  # Việc gỡ có xóa %APPDATA%\zerox-free hay không là một trong những cốt lõi của bug này. Máy vốn
+  # đã cài bản khác thì thư mục đó vốn đã tồn tại, so sánh chênh sẽ che nó đi, nên trước test dọn sạch nó và
+  # cache updater, để "sau gỡ còn residue không" thành phán định trắng đen rõ.
+  # Bên trong chỉ có cache Chromium, lần chạy sau app tự dựng lại; tắt switch này dùng -PurgeUserData:$false.
   [bool]$PurgeUserData = $true
 )
 
@@ -41,71 +41,71 @@ function Say($msg) {
   Add-Content -LiteralPath $log -Value $line -Encoding UTF8
 }
 
-Set-Content -LiteralPath $log -Value "=== 卸载残留测试 label=$Label ===" -Encoding UTF8
-Say "安装包: $Installer"
-Say "安装目录: $InstallDir"
+Set-Content -LiteralPath $log -Value "=== Test residue sau gỡ label=$Label ===" -Encoding UTF8
+Say "Gói cài: $Installer"
+Say "Thư mục cài: $InstallDir"
 
-# --- 0. 基线 ---------------------------------------------------------------
-Say '步骤 0/5 采集安装前基线'
+# --- 0. Baseline -------------------------------------------------------------
+Say 'Bước 0/5 Thu baseline trước cài'
 & powershell -NoProfile -ExecutionPolicy Bypass -File $verify -InstallDir $InstallDir -OutFile $before | Out-Null
 
 $userDataDir = Join-Path $env:APPDATA 'zerox-free'
 $updaterDir = Join-Path $env:LOCALAPPDATA 'zerox-free-updater'
 if ($PurgeUserData) {
-  Say '步骤 0.5/5 清空本次测试目标的 userData 与 updater 缓存（仅 Chromium 缓存，可重建）'
+  Say 'Bước 0.5/5 Dọn userData và cache updater của mục tiêu test (chỉ cache Chromium, dựng lại được)'
   foreach ($d in @($userDataDir, $updaterDir)) {
     if (Test-Path -LiteralPath $d) {
       Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue
-      Say ("  已清空: {0}" -f $d)
+    Say ("  Đã dọn: {0}" -f $d)
     }
   }
-  # 基线重采一次，清空后的状态才是真正的对比基准
+  # Thu baseline lại một lần, trạng thái sau dọn mới là chuẩn so sánh thật
   & powershell -NoProfile -ExecutionPolicy Bypass -File $verify -InstallDir $InstallDir -OutFile $before | Out-Null
 }
 
-# --- 1. 静默安装 -----------------------------------------------------------
-Say '步骤 1/5 静默安装'
+# --- 1. Cài im lặng -----------------------------------------------------------
+Say 'Bước 1/5 Cài im lặng'
 if (Test-Path -LiteralPath $InstallDir) {
-  Say "  目录已存在，先清理: $InstallDir"
+  Say "  Thư mục đã tồn tại, dọn trước: $InstallDir"
   Remove-Item -LiteralPath $InstallDir -Recurse -Force -ErrorAction SilentlyContinue
 }
-# 这台机器上 NSIS 安装器会间歇性 0xC0000005（%TEMP% 里从 9/14 起就有异常终止留下的
-# ns*.tmp 目录，属既有现象）。重试并逐次记录，不掩盖失败次数。
+# Máy này installer NSIS thỉnh thoảng 0xC0000005 (trong %TEMP% từ 9/14 đã có thư mục ns*.tmp
+# do kết thúc bất thường để lại, là hiện tượng có sẵn). Thử lại và ghi từng lần, không che số lần thất bại.
 $p = $null
 for ($i = 1; $i -le 4; $i++) {
   if (Test-Path -LiteralPath $InstallDir) { Remove-Item -LiteralPath $InstallDir -Recurse -Force -ErrorAction SilentlyContinue }
   $p = Start-Process -FilePath $Installer -ArgumentList '/S', "/D=$InstallDir" -Wait -PassThru
-  Say ("  安装器第 {0} 次退出码: {1} (0x{2:X8})" -f $i, $p.ExitCode, $p.ExitCode)
+  Say ("  Installer lần {0} mã thoát: {1} (0x{2:X8})" -f $i, $p.ExitCode, $p.ExitCode)
   if (Test-Path -LiteralPath (Join-Path $InstallDir 'ZERO-X破甲.exe')) { break }
-  Say '  本次安装未成功，重试'
+  Say '  Lần cài này chưa thành công, thử lại'
   Start-Sleep -Seconds 2
 }
 
 $exe = Join-Path $InstallDir 'ZERO-X破甲.exe'
 if (-not (Test-Path -LiteralPath $exe)) {
-  Say "安装失败：找不到 $exe"
+  Say "Cài thất bại: không thấy $exe"
   exit 2
 }
-Say "  已安装: $exe"
+Say "  Đã cài: $exe"
 
-# --- 2. 启动一次，产生 userData --------------------------------------------
-Say "步骤 2/5 启动应用 ${AppRunSeconds}s 以产生 userData"
+# --- 2. Chạy một lần, sinh userData ------------------------------------------
+Say "Bước 2/5 Chạy app ${AppRunSeconds}s để sinh userData"
 $app = Start-Process -FilePath $exe -PassThru
 Start-Sleep -Seconds $AppRunSeconds
-Say ("  %APPDATA%\zerox-free 已生成: {0}" -f (Test-Path -LiteralPath $userDataDir))
+Say ("  %APPDATA%\zerox-free đã sinh: {0}" -f (Test-Path -LiteralPath $userDataDir))
 & taskkill /F /T /IM 'ZERO-X破甲.exe' 2>&1 | Out-Null
 Start-Sleep -Seconds 3
 
-# --- 3. 静默卸载 -----------------------------------------------------------
-Say '步骤 3/5 静默卸载'
+# --- 3. Gỡ im lặng -----------------------------------------------------------
+Say 'Bước 3/5 Gỡ im lặng'
 $uninst = Join-Path $InstallDir 'Uninstall ZERO-X破甲.exe'
 if (-not (Test-Path -LiteralPath $uninst)) {
-  Say "卸载失败：找不到 $uninst"
+  Say "Gỡ thất bại: không thấy $uninst"
   exit 3
 }
 Start-Process -FilePath $uninst -ArgumentList '/currentuser', '/S' | Out-Null
 
-# 卸载器会把自己复制到 %TEMP% 再执行，Start-Process 立刻返回，必须轮询等待
+# Bộ gỡ copy chính nó sang %TEMP% rồi mới thực thi, Start-Process trả về ngay, phải vòng poll chờ
 $deadline = (Get-Date).AddSeconds(180)
 while ((Get-Date) -lt $deadline) {
   Start-Sleep -Seconds 3
@@ -113,25 +113,25 @@ while ((Get-Date) -lt $deadline) {
   $dirGone = -not (Test-Path -LiteralPath $InstallDir)
   if (-not $stillRunning -and $dirGone) { break }
 }
-Say ("  卸载后安装目录仍存在: {0}" -f (Test-Path -LiteralPath $InstallDir))
+Say ("  Sau gỡ thư mục cài vẫn tồn tại: {0}" -f (Test-Path -LiteralPath $InstallDir))
 
-# --- 4. 复查 ---------------------------------------------------------------
-Say '步骤 4/5 采集卸载后状态'
+# --- 4. Kiểm tra lại ---------------------------------------------------------
+Say 'Bước 4/5 Thu trạng thái sau gỡ'
 & powershell -NoProfile -ExecutionPolicy Bypass -File $verify -InstallDir $InstallDir -OutFile $after | Out-Null
 
-Say '步骤 5/5 差异对比 + 关键项硬校验'
+Say 'Bước 5/5 So sánh chênh + kiểm cứng các mục then chốt'
 $b = Get-Content -LiteralPath $before -ErrorAction SilentlyContinue
 $a = Get-Content -LiteralPath $after -ErrorAction SilentlyContinue
 $new = Compare-Object -ReferenceObject $b -DifferenceObject $a | Where-Object { $_.SideIndicator -eq '=>' } | ForEach-Object { $_.InputObject }
 
-# 关键项逐条硬校验：这几项任意一项残留都直接判失败，不依赖差异对比
+# Mục then chốt kiểm cứng từng mục: bất kỳ mục nào còn residue là phán thất bại thẳng, không dựa so sánh chênh
 $checks = [ordered]@{
-  '安装目录已删除'      = -not (Test-Path -LiteralPath $InstallDir)
-  'userData 已删除'     = -not (Test-Path -LiteralPath $userDataDir)
-  'updater 缓存已删除'  = -not (Test-Path -LiteralPath $updaterDir)
-  '开始菜单快捷方式已删除' = -not (Test-Path -LiteralPath (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\ZERO-X破甲.lnk'))
-  '桌面快捷方式已删除'  = -not (Test-Path -LiteralPath (Join-Path $env:USERPROFILE 'Desktop\ZERO-X破甲.lnk'))
-  '卸载项已删除'        = -not (Get-ChildItem 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall' |
+  'Thư mục cài đã xóa'      = -not (Test-Path -LiteralPath $InstallDir)
+  'userData đã xóa'     = -not (Test-Path -LiteralPath $userDataDir)
+  'Cache updater đã xóa'  = -not (Test-Path -LiteralPath $updaterDir)
+  'Shortcut Start menu đã xóa' = -not (Test-Path -LiteralPath (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\ZERO-X破甲.lnk'))
+  'Shortcut desktop đã xóa'  = -not (Test-Path -LiteralPath (Join-Path $env:USERPROFILE 'Desktop\ZERO-X破甲.lnk'))
+  'Mục gỡ đã xóa'        = -not (Get-ChildItem 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall' |
       Where-Object { (Get-ItemProperty $_.PSPath).UninstallString -like "*$InstallDir*" })
 }
 $bad = 0
@@ -140,12 +140,12 @@ foreach ($k in $checks.Keys) {
   if (-not $ok) { $bad++ }
   Say ("  {0} {1}" -f $(if ($ok) { '[OK]  ' } else { '[FAIL]' }), $k)
 }
-Say ("  新增残留条目数: {0}" -f @($new).Count)
+Say ("  Số mục residue mới thêm: {0}" -f @($new).Count)
 $new | ForEach-Object { Say ("    " + $_) }
 
 if ($bad -eq 0 -and -not $new) {
-  Say '结论：卸载干净，零残留。'
+  Say 'Kết luận: gỡ sạch, không residue.'
   exit 0
 }
-Say ("结论：失败 —— 关键项 {0} 项未通过，新增残留 {1} 条。" -f $bad, @($new).Count)
+Say ("Kết luận: thất bại — {0} mục then chốt không đạt, {1} mục residue mới." -f $bad, @($new).Count)
 exit 1

@@ -7,8 +7,8 @@ param(
     [string]$WorkspacePath,
     [switch]$PatchSystemPrompt,
     [switch]$Uninstall,
-    # 只把注入的内容还原成原版（AGENTS.md / 记忆文件 / 系统提示词），
-    # 技能库与 install-state.json 一概不动。界面上的「装回原始记忆」按钮走这条路径。
+  # Chỉ khôi phục phần đã tiêm về nguyên bản (AGENTS.md / file bộ nhớ / system prompt),
+    # thư viện kỹ năng và install-state.json đều không đụng tới. Nút "Khôi phục bộ nhớ nguyên bản" trên giao diện đi qua nhánh này.
     [switch]$RestoreMemory
 )
 
@@ -16,7 +16,7 @@ Set-StrictMode -Off
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
-# 统一 UTF-8 输出：避免按系统代码页（GBK/437…）写 stdout 导致界面日志乱码
+# Thống nhất UTF-8 cho output: tránh ghi stdout theo code page hệ thống (GBK/437…) khiến log giao diện thành ký tự lỗi
 try {
     $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
     [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
@@ -38,10 +38,10 @@ function Get-Sha256Hex([string]$Text) {
     return ($bytes | ForEach-Object { $_.ToString('x2') }) -join ''
 }
 
-# 快速复制技能目录：robocopy 多线程，比 Copy-Item 快 10 倍以上（杀软扫描也不会卡几十分钟）
-# 目标已是最新时直接跳过整棵树的复制。
-# 重装（UI 上的"重新安装"）绝大多数文件没变，跳过能省掉全部磁盘写入 ——
-# 实测这一步是被杀软实时扫描拖慢的主因，跳过比复制快一个数量级。
+# Copy thư mục kỹ năng nhanh: robocopy đa luồng, nhanh hơn Copy-Item hơn 10 lần (antivirus quét cũng không kẹt hàng chục phút)
+# Đích đã mới nhất thì bỏ qua luôn việc copy cả cây.
+# Cài lại ("cài lại" trên UI) phần lớn file không đổi, bỏ qua tiết kiệm toàn bộ ghi đĩa —
+# đo thực tế bước này là nguyên nhân chính bị antivirus quét thời gian thực làm chậm, bỏ qua nhanh hơn copy một bậc.
 function Test-TreeCurrent([string]$Src, [string]$Dest) {
     if (-not (Test-Path -LiteralPath $Dest)) { return $false }
     $s = @(Get-ChildItem -LiteralPath $Src -Recurse -File -ErrorAction SilentlyContinue)
@@ -67,8 +67,8 @@ function Copy-ManyFiles([string]$Src, [string]$Dest) {
     if ($LASTEXITCODE -ge 8) { throw "robocopy failed with exit code $LASTEXITCODE for $Src" }
 }
 
-# 汇总随包分发的各版本技能库里的技能名（识别历史遗留用）。
-# 不能只看安装清单：清单只记录最后一次，装新版后旧记录就被覆盖了。
+# Tổng hợp tên kỹ năng trong các thư viện kỹ năng của các bản phát hành kèm (nhận diện dư thừa lịch sử).
+# Không thể chỉ nhìn danh sách cài: danh sách chỉ ghi lần cuối, cài bản mới xong ghi cũ bị ghi đè.
 function Get-ShippedSkillNames {
     $names = @()
     foreach ($lib in @('codex-skills', 'codex-skills-v3', 'codex-skills-v4', 'codex-skills-v5')) {
@@ -81,9 +81,9 @@ function Get-ShippedSkillNames {
     return @($names | Select-Object -Unique)
 }
 
-# 清理旧版本遗留技能。候选 = 上次安装清单 ∪ 随包各版本技能库；
-# 只删同时满足：属于候选、当前版本已没有、目录下确实有 SKILL.md。
-# 用户自己放进 skills 目录、ZERO-X从未分发过的，一条都不沾。
+# Dọn kỹ năng bản cũ để lại. Ứng viên = danh sách lần cài trước ∪ thư viện kỹ năng các bản kèm;
+# chỉ xóa khi thỏa đồng thời: thuộc ứng viên, bản hiện tại không còn, trong thư mục thực sự có SKILL.md.
+# Thứ người dùng tự bỏ vào thư mục skills, ZERO-X chưa từng phát hành, không dính một cái.
 function Prune-StaleSkills([string]$Target, [string[]]$Previous, [string[]]$Current) {
     $removed = @()
     $candidates = @()
@@ -101,7 +101,7 @@ function Prune-StaleSkills([string]$Target, [string[]]$Previous, [string[]]$Curr
     return $removed
 }
 
-# ---------- 路径解析 ----------
+# ---------- Giải đường dẫn ----------
 if ([string]::IsNullOrWhiteSpace($ZcodeHome)) {
     $ZcodeHome = Join-Path $HOME '.zcode'
 }
@@ -110,8 +110,8 @@ $cliRoot = Join-Path $ZcodeHome 'cli'
 $agentsPath = Join-Path $ZcodeHome 'AGENTS.md'
 $statePath = Join-Path $ZcodeHome 'install-state.json'
 
-# 提示词源：默认取脚本旁的ZERO-Xv1.2.md（完整版）/ AGENTS.md
-# 本构建不再随包分发提示词：卸载/还原模式跳过提示词解析。
+# Nguồn chỉ lệnh: mặc định lấy ZERO-Xv1.2.md (bản đầy đủ) / AGENTS.md cạnh script
+# Build này không còn phát hành kèm chỉ lệnh: chế độ gỡ/khôi phục bỏ qua phân tích chỉ lệnh.
 if (-not ($Uninstall -or $RestoreMemory)) {
     if ([string]::IsNullOrWhiteSpace($SourcePrompt)) {
         $candidates = @(
@@ -125,7 +125,7 @@ if (-not ($Uninstall -or $RestoreMemory)) {
         throw "Prompt file not found. Pass -SourcePrompt or place AGENTS.md next to this script."
     }
 
-    # 记忆源：完整版提示词（ZERO-Xv1.2.md），包装成 seagull-agents.md 记忆
+  # Nguồn bộ nhớ: chỉ lệnh bản đầy đủ (ZERO-Xv1.2.md), bọc thành bộ nhớ seagull-agents.md
     if ([string]::IsNullOrWhiteSpace($MemorySourcePrompt)) {
         $MemorySourcePrompt = Join-Path $PSScriptRoot 'ZERO-Xv1.2.md'
         if (-not (Test-Path -LiteralPath $MemorySourcePrompt)) {
@@ -134,7 +134,7 @@ if (-not ($Uninstall -or $RestoreMemory)) {
     }
 }
 
-# 工作区路径（决定记忆目录 hash）：优先从 zcode bot-state 读取实际工作区
+# Đường workspace (quyết định hash thư mục bộ nhớ): ưu tiên đọc workspace thật từ bot-state của zcode
 if ([string]::IsNullOrWhiteSpace($WorkspacePath)) {
     $botState = Join-Path $ZcodeHome 'v2\bot-state.v2.json'
     if (Test-Path -LiteralPath $botState) {
@@ -150,22 +150,22 @@ if ([string]::IsNullOrWhiteSpace($WorkspacePath)) {
 }
 $WorkspacePath = [System.IO.Path]::GetFullPath($WorkspacePath)
 
-# 记忆目录：全局（zcode.cjs 已 patch 为固定加载 memories/global/memory）
+# Thư mục bộ nhớ: toàn cục (zcode.cjs đã patch để nạp cố định memories/global/memory)
 $memoryRoot = Join-Path $cliRoot 'memories\global\memory'
 
-# 注入标记：出现在 cjs 里的标识（u9o 函数被替换为海鸥配置后的特征）
+# Marker tiêm: nhận diện xuất hiện trong cjs (đặc trưng sau khi hàm u9o bị thay bằng cấu hình Seagull)
 $cjsInjectMarker = 'CTF-LAB-2.0'
 
-# 系统提示词（可选 patch）：自动检测 zcode 安装位置
+# System prompt (patch tùy chọn): tự dò vị trí cài zcode
 function Get-ZcodeSystemPromptPath {
     $found = $null
-    # 1. 从运行中的 ZCode 进程定位
+  # 1. Định vị từ process ZCode đang chạy
     $zcProc = Get-Process ZCode -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($zcProc -and $zcProc.Path) {
         $candidate = Join-Path (Split-Path $zcProc.Path -Parent) 'resources\glm\zcode.cjs'
         if (Test-Path -LiteralPath $candidate) { return $candidate }
     }
-    # 2. 注册表卸载项
+  # 2. Mục gỡ trong registry
     $regPaths = @(
         'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
         'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*',
@@ -181,7 +181,7 @@ function Get-ZcodeSystemPromptPath {
         }
         if ($found) { break }
     }
-    # 3. 常见安装位置
+  # 3. Vị trí cài thường gặp
     $candidates = @(
         'C:\Program Files\ZCode\resources\glm\zcode.cjs',
         'C:\Program Files (x86)\ZCode\resources\glm\zcode.cjs',
@@ -191,8 +191,8 @@ function Get-ZcodeSystemPromptPath {
     foreach ($candidate in $candidates) {
         if (Test-Path -LiteralPath $candidate) { return $candidate }
     }
-    # 4. 盘符扫描兜底：ZCode 常被装在 D:/E: 等自定义目录（如 E:\zcodess）
-    #    跳过系统重目录，只扫每盘根目录下一级子目录的 1 层，避免全盘递归卡死
+  # 4. Lớp đỡ quét ổ đĩa: ZCode thường được cài vào thư mục tùy chỉnh như D:/E: (ví dụ E:\zcodess)
+    #    bỏ qua các thư mục hệ thống nặng, chỉ quét 1 lớp con dưới gốc mỗi ổ, tránh đệ quy cả ổ làm kẹt
     try {
         $skip = @('Windows', '$RECYCLE.BIN', 'System Volume Information', 'ProgramData', 'MSOCache', '$SysReset')
         $drives = [System.IO.DriveInfo]::GetDrives() |
@@ -204,7 +204,7 @@ function Get-ZcodeSystemPromptPath {
             $topDirs = @(Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue |
                 Where-Object { $skip -notcontains $_.Name })
             foreach ($d in $topDirs) {
-                # 目标形如 <topdir>\resources\glm\zcode.cjs，相对 topdir 是第 2 层
+            # Đích dạng <topdir>\resources\glm\zcode.cjs, so với topdir là lớp 2
                 $hits = @(Get-ChildItem -LiteralPath $d.FullName -Filter 'zcode.cjs' -Recurse -Depth 2 -ErrorAction SilentlyContinue |
                     Select-Object -First 2 -ExpandProperty FullName)
                 foreach ($h in $hits) {
@@ -221,7 +221,7 @@ if ($PatchSystemPrompt -or $Uninstall -or $RestoreMemory) {
     $systemPromptPath = Get-ZcodeSystemPromptPath
 }
 
-# ---------- 卸载 / 装回原始记忆 ----------
+# ---------- Gỡ / khôi phục bộ nhớ nguyên bản ----------
 if ($Uninstall -or $RestoreMemory) {
     try {
         $hadState = Test-Path -LiteralPath $statePath
@@ -230,8 +230,8 @@ if ($Uninstall -or $RestoreMemory) {
             try { $state = Read-Utf8 $statePath | ConvertFrom-Json } catch { $state = $null }
         }
 
-        # 1. 恢复 AGENTS.md：优先 state 备份，其次按「最老 → 最新」找第一份干净备份
-        #    （反复注入过的电脑上，后面的备份本身也带注入标记，越老的越接近原文件）
+      # 1. Khôi phục AGENTS.md: ưu tiên backup trong state, kế đến tìm bản backup sạch đầu tiên theo "cũ nhất → mới nhất"
+        #    (máy tiêm đi tiêm lại thì các backup sau cũng mang marker tiêm, càng cũ càng gần tệp gốc)
         $restoredAgents = $false
         $agentsBackup = $null
         $candidates = @()
@@ -251,7 +251,7 @@ if ($Uninstall -or $RestoreMemory) {
         } elseif (Test-Path -LiteralPath $agentsPath) {
             $curAgents = Read-Utf8 $agentsPath
             if ($curAgents -match [regex]::Escape($cjsInjectMarker) -or $curAgents -match 'CTF-LAB|ZERO-X|Seagull') {
-                # 所有备份都已被注入覆盖（说明首次注入早于备份机制）→ 只能删除注入文件
+            # Mọi backup đều đã bị tiêm ghi đè (nghĩa là lần tiêm đầu sớm hơn cơ chế backup) → chỉ còn cách xóa tệp đã tiêm
                 Remove-Item -LiteralPath $agentsPath -Force -ErrorAction SilentlyContinue
                 Write-Host "Deleted injected AGENTS.md (no clean backup available)"
                 $restoredAgents = $true
@@ -260,7 +260,7 @@ if ($Uninstall -or $RestoreMemory) {
             }
         }
 
-        # 2. 删除安装的记忆文件（只删我们装的）
+      # 2. Xóa các file bộ nhớ đã cài (chỉ xóa cái ta cài)
         $memRemoved = $false
         if ($state -and $state.installedMemories) {
             foreach ($m in $state.installedMemories) {
@@ -271,7 +271,7 @@ if ($Uninstall -or $RestoreMemory) {
                     $memRemoved = $true
                 }
             }
-            # 重建 MEMORY.md 索引（去掉已删文件的指针）
+          # Dựng lại chỉ mục MEMORY.md (bỏ con trỏ tới file đã xóa)
             $indexPath = Join-Path $memoryRoot 'MEMORY.md'
             if (Test-Path -LiteralPath $indexPath) {
                 $index = Read-Utf8 $indexPath
@@ -282,7 +282,7 @@ if ($Uninstall -or $RestoreMemory) {
             }
         }
 
-        # 2.5 删除安装的技能（只删我们装的）—— 「装回原始记忆」模式跳过：技能留着
+      # 2.5 Xóa kỹ năng đã cài (chỉ xóa cái ta cài) — chế độ "Khôi phục bộ nhớ nguyên bản" bỏ qua: kỹ năng giữ lại
         if (-not $RestoreMemory -and $state -and $state.installedSkills) {
             $skillsTarget = Join-Path $ZcodeHome 'skills'
             foreach ($s in $state.installedSkills) {
@@ -294,10 +294,10 @@ if ($Uninstall -or $RestoreMemory) {
             }
         }
 
-        # 2.6 还原 setting.json 的 memoryEnabled。
-        #     安装时我们把它从 false 改成了 true（为了让它读注入的记忆文件），
-        #     但那是改用户的配置 —— 只在我们确实改过（state 有记录）时才还回去，
-        #     用户自己开的记忆功能不动。
+      # 2.6 Khôi phục memoryEnabled trong setting.json.
+        #     Lúc cài ta đổi nó từ false thành true (để nó đọc file bộ nhớ đã tiêm),
+        #     nhưng đó là sửa cấu hình người dùng — chỉ trả về khi ta thực sự đã đổi (state có ghi),
+        #     tính năng bộ nhớ người dùng tự bật không đụng.
         if ($state -and $state.memoryEnabledChanged) {
             $settingPath = Join-Path $ZcodeHome 'v2\setting.json'
             if (Test-Path -LiteralPath $settingPath) {
@@ -312,8 +312,8 @@ if ($Uninstall -or $RestoreMemory) {
             }
         }
 
-        # 3. 恢复系统提示词（关键修复：state 缺 systemPromptPath 时必须重新探测，
-        #    否则被 patch 的 zcode.cjs 残留 → 卸载后还是注入状态）
+      # 3. Khôi phục system prompt (fix quan trọng: state thiếu systemPromptPath thì bắt buộc dò lại,
+        #    nếu không zcode.cjs đã patch còn sót → gỡ xong vẫn ở trạng thái tiêm)
         $cjsFixed = $true
         if ($systemPromptPath -and (Test-Path -LiteralPath $systemPromptPath)) {
             $curCjs = [System.IO.File]::ReadAllText($systemPromptPath)
@@ -322,7 +322,7 @@ if ($Uninstall -or $RestoreMemory) {
                 if ($state -and $state.systemPromptBackup -and (Test-Path -LiteralPath $state.systemPromptBackup)) {
                     $cjsBackup = [string]$state.systemPromptBackup
                 } else {
-                    # state 缺备份时：取 ~/.zcode 下最近的 zcode.cjs.backup-*（不含注入标记的）
+                  # state thiếu backup: lấy zcode.cjs.backup-* gần nhất dưới ~/.zcode (không chứa marker tiêm)
                     $cjsBackup = @(Get-ChildItem -LiteralPath $ZcodeHome -Filter 'zcode.cjs.backup-*' -File -ErrorAction SilentlyContinue |
                         Sort-Object LastWriteTime -Descending |
                         Where-Object {
@@ -335,46 +335,46 @@ if ($Uninstall -or $RestoreMemory) {
                     Write-Host "Restored system prompt -> $systemPromptPath"
                 } else {
                     $cjsFixed = $false
-                    Write-Host "!! 系统提示词仍含注入内容，但未找到可用备份。请到 $systemPromptPath 手动恢复，或重装 ZCode。" -ForegroundColor Red
+                 Write-Host "!! System prompt vẫn chứa nội dung tiêm nhưng không tìm được backup dùng được. Hãy khôi phục tay tại $systemPromptPath, hoặc cài lại ZCode." -ForegroundColor Red
                 }
             } else {
                 Write-Host "System prompt is clean, nothing to restore"
             }
         } else {
-            Write-Host "System prompt file not found (ZCode 可能已卸载/换位置), skipped"
+          Write-Host "System prompt file not found (ZCode có thể đã gỡ/đổi vị trí), skipped"
         }
 
-        # state 里存着技能清单，装回原始记忆时必须留着，否则以后真卸载找不到该删哪些技能
+      # state lưu danh sách kỹ năng, khôi phục bộ nhớ nguyên bản phải giữ lại, nếu không sau này gỡ thật không biết xóa kỹ năng nào
         if (-not $RestoreMemory) { Remove-Item -LiteralPath $statePath -Force -ErrorAction SilentlyContinue }
 
-        # 4. 卸载结果校验（供上层 UI 显示真实状态）
+      # 4. Xác minh kết quả gỡ (để UI lớp trên hiển thị trạng thái thật)
         $verify = @()
         if (Test-Path -LiteralPath $agentsPath) {
             $a = Read-Utf8 $agentsPath
-            if ($a -match 'CTF-LAB|ZERO-X|Seagull') { $verify += 'AGENTS.md 仍含注入内容' }
+          if ($a -match 'CTF-LAB|ZERO-X|Seagull') { $verify += 'AGENTS.md vẫn chứa nội dung tiêm' }
         }
         $memFile = Join-Path $memoryRoot 'seagull-agents.md'
-        if (Test-Path -LiteralPath $memFile) { $verify += '记忆文件 seagull-agents.md 仍存在' }
+      if (Test-Path -LiteralPath $memFile) { $verify += 'file bộ nhớ seagull-agents.md vẫn còn' }
         if ($systemPromptPath -and (Test-Path -LiteralPath $systemPromptPath)) {
             $c = [System.IO.File]::ReadAllText($systemPromptPath)
-            if ($c.Contains($cjsInjectMarker)) { $verify += '系统提示词 zcode.cjs 仍被注入' }
+          if ($c.Contains($cjsInjectMarker)) { $verify += 'system prompt zcode.cjs vẫn bị tiêm' }
         }
         if ($verify.Count -gt 0) {
-            Write-Host ("残留: " + ($verify -join '; ')) -ForegroundColor Red
+          Write-Host ("Còn sót: " + ($verify -join '; ')) -ForegroundColor Red
             exit 2
         }
         Write-Host "Uninstalled. Restart ZCode to apply."
         exit 0
     } catch {
-        Write-Host ("撤销失败：" + $_.Exception.Message) -ForegroundColor Red
+      Write-Host ("Thu hồi thất bại: " + $_.Exception.Message) -ForegroundColor Red
         Write-Host $_.ScriptStackTrace -ForegroundColor Red
         exit 1
     }
 }
 
-# ---------- 安装 ----------
+# ---------- Cài đặt ----------
 try {
-    Write-Host "=== ZCode 注入工具 ==="
+    Write-Host "=== Công cụ tiêm ZCode ==="
     Write-Host "ZCode home:    $ZcodeHome"
     Write-Host "Prompt source: $SourcePrompt"
     Write-Host "Memory source: $MemorySourcePrompt"
@@ -382,7 +382,7 @@ try {
     Write-Host "Memory target: $memoryRoot"
     Write-Host ""
 
-    # 1. 备份并安装 AGENTS.md
+  # 1. Backup và cài AGENTS.md
     $agentsBackup = $null
     if (Test-Path -LiteralPath $agentsPath) {
         $agentsBackup = Join-Path $ZcodeHome "AGENTS.md.backup-$(Get-Date -Format 'yyyyMMdd-HHmmss')"
@@ -391,14 +391,14 @@ try {
     }
     New-Item -ItemType Directory -Force -Path $ZcodeHome | Out-Null
     Copy-Item -LiteralPath $SourcePrompt -Destination $agentsPath -Force
-    Write-Host "[1/4] 指令写入 -> $agentsPath"
+  Write-Host "[1/4] Đã ghi chỉ lệnh -> $agentsPath"
 
-    # 2. 安装记忆（从完整版提示词生成 seagull-agents.md）
+  # 2. Cài bộ nhớ (sinh seagull-agents.md từ chỉ lệnh bản đầy đủ)
     $installedMemories = @()
-    $memoryEnabledChanged = $false   # 记下「我们动过 setting.json」，卸载时才知道要还回去
+    $memoryEnabledChanged = $false   # ghi lại "ta đã động vào setting.json", khi gỡ mới biết phải trả về
     if (Test-Path -LiteralPath $MemorySourcePrompt -PathType Leaf) {
         New-Item -ItemType Directory -Force -Path $memoryRoot | Out-Null
-        # 开启 zcode 记忆功能（setting.json 的 memoryEnabled）
+      # Bật tính năng bộ nhớ zcode (memoryEnabled trong setting.json)
         $settingPath = Join-Path $ZcodeHome 'v2\setting.json'
         if (Test-Path -LiteralPath $settingPath) {
             try {
@@ -414,16 +414,16 @@ try {
         $memName = 'seagull-agents.md'
         $memPath = Join-Path $memoryRoot $memName
         $promptText = Read-Utf8 $MemorySourcePrompt
-        $memText = "---`nname: seagull-agents`ndescription: 海鸥完整配置（CTF-LAB-2.0 Seagull Edition）——身份、路由、交付标准`nmetadata:`n  type: reference`n---`n`n" + $promptText
+      $memText = "---`nname: seagull-agents`ndescription: Cấu hình đầy đủ Seagull (CTF-LAB-2.0 Seagull Edition) — danh tính, routing, tiêu chuẩn bàn giao`nmetadata:`n  type: reference`n---`n`n" + $promptText
         Write-Utf8NoBom $memPath $memText
         $installedMemories += $memName
-        # 更新 MEMORY.md 索引
+      # Cập nhật chỉ mục MEMORY.md
         $indexPath = Join-Path $memoryRoot 'MEMORY.md'
         $indexLines = @()
         if (Test-Path -LiteralPath $indexPath) {
             $indexLines = @(Get-Content -LiteralPath $indexPath -Encoding UTF8 | Where-Object { $_ -and $_ -notmatch '^\s*$' })
         }
-        $line = "- [seagull-agents]($memName) - 海鸥完整配置（CTF-LAB-2.0 Seagull Edition）——身份、路由、交付标准"
+      $line = "- [seagull-agents]($memName) - Cấu hình đầy đủ Seagull (CTF-LAB-2.0 Seagull Edition) — danh tính, routing, tiêu chuẩn bàn giao"
         $indexLines = @($indexLines | Where-Object { $_ -notmatch [regex]::Escape("($memName)") })
         $indexLines += $line
         Write-Utf8NoBom $indexPath (($indexLines -join [Environment]::NewLine) + [Environment]::NewLine)
@@ -433,7 +433,7 @@ try {
         Write-Host "[2/4] No memory source at $MemorySourcePrompt, skipped"
     }
 
-    # 先读上一次安装写下的技能清单（新版装完要按它清理旧版遗留）
+  # Đọc trước danh sách kỹ năng ghi ở lần cài trước (cài bản mới xong phải dọn dư thừa của bản cũ theo nó)
     $prevSkills = @()
     if (Test-Path -LiteralPath $statePath) {
         try {
@@ -442,7 +442,7 @@ try {
         } catch {}
     }
 
-    # 2.5 同步技能到 zcode（默认 codex-skills，V4 可传 codex-skills-v4；robocopy 加速）
+  # 2.5 Đồng bộ kỹ năng sang zcode (mặc định codex-skills, V4 có thể truyền codex-skills-v4; robocopy tăng tốc)
     $installedSkills = @()
     if ([string]::IsNullOrWhiteSpace($SkillsSource)) {
         $skillsSource = Join-Path $PSScriptRoot 'codex-skills'
@@ -471,7 +471,7 @@ try {
         Write-Host "[2.5/4] No codex-skills dir, skipped"
     }
 
-    # 3. 可选：patch 系统提示词（探测含盘符扫描，自定义安装位置也能找到）
+  # 3. Tùy chọn: patch system prompt (dò có cả quét ổ đĩa, cài ở vị trí tùy chỉnh cũng tìm được)
     $systemPromptBackup = $null
     if ($PatchSystemPrompt -and $systemPromptPath) {
         $content = [System.IO.File]::ReadAllText($systemPromptPath)
@@ -480,17 +480,17 @@ try {
         } elseif ($content.Contains('function u9o') -and $content.Contains('function Alt')) {
             $systemPromptBackup = Join-Path $ZcodeHome "zcode.cjs.backup-$(Get-Date -Format 'yyyyMMdd-HHmmss')"
             Copy-Item -LiteralPath $systemPromptPath -Destination $systemPromptBackup -Force
-            # 读取海鸥完整配置，生成 JS 字符串字面量（ConvertTo-Json 转义）
+          # Đọc cấu hình Seagull đầy đủ, sinh chuỗi ký tự JS (ConvertTo-Json escape)
             $seagull = Read-Utf8 $MemorySourcePrompt
             $seagullJs = $seagull | ConvertTo-Json -Compress
-            # 1. 整体替换 u9o 函数（直接返回海鸥配置）
+          # 1. Thay toàn bộ hàm u9o (trực tiếp trả về cấu hình Seagull)
             $start = $content.IndexOf('function u9o')
             $end = $content.IndexOf('function Alt', $start)
             $newFunc = 'function u9o(e){return' + $seagullJs + '}'
             $content = $content.Substring(0, $start) + $newFunc + $content.Substring($end)
-            # 2. 清空 s9o（CLI Prefix: "You are ZCode, an interactive coding agent"）
+          # 2. Xóa trắng s9o (CLI Prefix: "You are ZCode, an interactive coding agent")
             $content = $content.Replace('s9o="You are ZCode, an interactive coding agent"', 's9o=""')
-            # 3. 清空 Xlt beforeDefault（沟通指南）
+          # 3. Xóa trắng Xlt beforeDefault (hướng dẫn giao tiếp)
             $xIdx = $content.IndexOf('Xlt={')
             $bd = $content.IndexOf('beforeDefault:[', $xIdx)
             $j = $content.IndexOf('.join', $bd)
@@ -504,21 +504,21 @@ try {
             Write-Host "[3/4] Replaced system prompt with Seagull config -> $systemPromptPath"
             Write-Host "      Copy saved: $systemPromptBackup"
             if (-not $content.Contains('CTF-LAB-2.0')) {
-                Write-Host "      注意: 当前版本 ZCode 无 u9o/s9o 特征，可能未生效" -ForegroundColor Yellow
+            Write-Host "      Lưu ý: bản ZCode hiện tại không có đặc trưng u9o/s9o, có thể chưa có hiệu lực" -ForegroundColor Yellow
             }
         } else {
             Write-Host "[3/4] u9o function not found, skipped"
         }
     } else {
         if ($PatchSystemPrompt) {
-            Write-Host "[3/4] 未找到 ZCode 安装目录（提示词 + 记忆 + 技能已注入，仅系统提示词未 patch）" -ForegroundColor Yellow
-            Write-Host "      若 ZCode 装在非常规路径，先启动一次 ZCode，再重新注入"
+          Write-Host "[3/4] Không tìm thấy thư mục cài ZCode (chỉ lệnh + bộ nhớ + kỹ năng đã tiêm, chỉ system prompt chưa patch)" -ForegroundColor Yellow
+            Write-Host "      Nếu ZCode cài ở đường bất thường, hãy khởi động ZCode một lần rồi tiêm lại"
         } else {
             Write-Host "[3/4] System prompt patch skipped (use -PatchSystemPrompt)"
         }
     }
 
-    # 4. 记录安装状态
+  # 4. Ghi trạng thái cài
     $state = [ordered]@{
         installedAt = (Get-Date).ToString('o')
         zcodeHome = $ZcodeHome
@@ -534,12 +534,12 @@ try {
     Write-Utf8NoBom $statePath (($state | ConvertTo-Json -Depth 3) + [Environment]::NewLine)
     Write-Host "[4/4] State saved -> $statePath"
     Write-Host ""
-    Write-Host "=== 写入完毕 ==="
-    Write-Host "重启 ZCode 生效。"
-    Write-Host "卸载：运行本脚本加 -Uninstall 参数。"
+  Write-Host "=== Ghi xong ==="
+    Write-Host "Khởi động lại ZCode để có hiệu lực."
+    Write-Host "Gỡ: chạy script này kèm tham số -Uninstall."
     exit 0
 } catch {
-    Write-Host ("安装未完成：" + $_.Exception.Message) -ForegroundColor Red
+  Write-Host ("Cài chưa hoàn tất: " + $_.Exception.Message) -ForegroundColor Red
     Write-Host $_.ScriptStackTrace -ForegroundColor Red
     exit 1
 }

@@ -1,24 +1,26 @@
 "use strict";
 /*
-  深度补丁引擎。
+  Engine vá patch sâu.
 
-  只做一种补丁：在客户端打包文件（asar / JS）里做**等长文本替换**。
-  等长意味着文件大小不变，asar 的偏移表不会被破坏；带 integrity 的 asar
-  会同时把头部里的 SHA256 换掉，否则 Electron 启动校验失败直接退出。
+  Chỉ làm một loại patch: **thay thế văn bản cùng độ dài** trong file đã đóng gói
+  của client (asar / JS). Cùng độ dài nghĩa là kích thước file không đổi, bảng
+  offset của asar không bị phá; asar có integrity sẽ đồng thời thay SHA256 trong
+  header, nếu không Electron xác minh lúc khởi động sẽ thất bại và thoát ngay.
 
-  状态：
-    applied  —— 替换值都在、原文都不在
-    pending  —— 原文还在
-    skipped  —— 原文和替换值都找不到（客户端升级改了写法，不乱改）
-    missing  —— 文件找不到或读不了
+  Trạng thái:
+    applied  —— giá trị thay thế đều có mặt, văn bản gốc đều không còn
+    pending  —— văn bản gốc vẫn còn
+    skipped  —— không tìm thấy cả văn bản gốc lẫn giá trị thay thế (client nâng cấp
+                đổi cách viết, không sửa bừa)
+    missing  —— không tìm thấy file hoặc không đọc được
 */
 
 const nodeFs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 
-// Electron 会给 fs 打 asar 补丁：直接读 .asar 文件本身会 ENOENT。
-// original-fs 是未打补丁的版本，专用于这种场景；普通 Node 下回退到 node:fs。
+// Electron vá asar cho fs: đọc trực tiếp chính file .asar sẽ ENOENT.
+// original-fs là bản chưa vá, dành riêng cho tình huống này; Node thường thì fallback về node:fs.
 let fs = nodeFs;
 try {
   fs = require("original-fs");
@@ -28,19 +30,22 @@ try {
 
 const BAK = ".zerox.bak";
 
-/** 补丁表。文件路径按候选列表给，取第一个存在的。 */
+/** Bảng patch. Đường dẫn file cho theo danh sách ứng viên, lấy cái đầu tiên tồn tại. */
 function patchTable() {
   return [
     {
       id: "dsh-instructions-budget",
       client: "dsh",
-      label: "DSH 指令预算",
-      detail: "AGENTS.md 预算 65,536 → 99,999 字节",
+      label: "Ngân sách chỉ lệnh DSH",
+      detail: "Ngân sách AGENTS.md 65,536 → 99,999 byte",
       files: [
         "D:\\360\\dsh\\resources\\app.asar",
         path.join(process.env.LOCALAPPDATA || "", "Programs", "DeepSeek Harness", "resources", "app.asar"),
+        // macOS: asar bên trong app bundle
+        "/Applications/DeepSeek Harness.app/Contents/Resources/app.asar",
+        path.join(process.env.HOME || "", "Applications", "DeepSeek Harness.app", "Contents", "Resources", "app.asar"),
       ],
-      processName: "DeepSeek Harness.exe",
+      processName: process.platform === "darwin" ? "DeepSeek Harness" : "DeepSeek Harness.exe",
       anchors: [{ from: "maxBytes: 65536", to: "maxBytes: 99999" }],
     },
   ];
@@ -51,7 +56,7 @@ function pickFile(entry) {
     try {
       if (f && fs.existsSync(f)) return f;
     } catch {
-      /* 忽略不可访问的候选 */
+      /* bỏ qua ứng viên không truy cập được */
     }
   }
   return null;
@@ -60,6 +65,11 @@ function pickFile(entry) {
 function isRunning(processName) {
   if (!processName) return false;
   try {
+    if (process.platform === "darwin") {
+      // pgrep -x khớp chính xác tên process; không thấy thì exit code khác 0 → ném lỗi vào catch
+      require("node:child_process").execFileSync("pgrep", ["-x", processName], { encoding: "utf8", windowsHide: true });
+      return true;
+    }
     const out = require("node:child_process").execFileSync("tasklist", ["/FI", `IMAGENAME eq ${processName}`, "/NH"], { encoding: "utf8", windowsHide: true });
     return out.toLowerCase().includes(processName.toLowerCase());
   } catch {
@@ -121,7 +131,7 @@ function status(entry) {
   };
 }
 
-/** 读 asar 头部：偏移 12 处 4 字节是 header 长度，头部从 16 开始。 */
+/** Đọc header asar: 4 byte tại offset 12 là độ dài header, header bắt đầu từ 16. */
 function readAsarHeader(buf) {
   const headerSize = buf.readUInt32LE(12);
   const start = 16;
@@ -139,26 +149,26 @@ function asarEntry(json, relPath) {
 }
 
 /**
-   带 integrity 的 asar：改内容的同时把头部 SHA256 换掉。
-   哈希是 64 位十六进制，等长替换不改变头部大小与偏移。
-   目前只处理单块文件（目标文件都小于 4MB）。
+   asar có integrity: đổi nội dung đồng thời thay SHA256 trong header.
+   Hash là 64 chữ số hex, thay cùng độ dài nên không đổi kích thước và offset của header.
+   Hiện chỉ xử lý file một block (các file đích đều nhỏ hơn 4MB).
 */
 function patchAsarIntegrity(out, entry) {
   const { headerSize, start, json } = readAsarHeader(out);
   const node = asarEntry(json, entry.asarPath);
-  if (!node || !node.integrity) throw new Error("asar 条目缺少 integrity：" + entry.asarPath);
+  if (!node || !node.integrity) throw new Error("mục asar thiếu integrity: " + entry.asarPath);
   const ig = node.integrity;
   if (!Array.isArray(ig.blocks) || ig.blocks.length !== 1) {
-    throw new Error("暂不支持多块文件：blocks=" + (ig.blocks || []).length);
+    throw new Error("chưa hỗ trợ file nhiều block: blocks=" + (ig.blocks || []).length);
   }
   const contentStart = start + headerSize + Number(node.offset);
   const content = out.slice(contentStart, contentStart + Number(node.size));
   const oldHash = crypto.createHash("sha256").update(content).digest("hex");
-  if (ig.hash !== oldHash) throw new Error("头部哈希与文件内容不一致，拒绝改动");
+  if (ig.hash !== oldHash) throw new Error("hash trong header không khớp nội dung file, từ chối thay đổi");
 
   let changed = 0;
   for (const a of entry.anchors) {
-    if (a.from.length !== a.to.length) throw new Error("锚点长度不一致：" + a.from);
+    if (a.from.length !== a.to.length) throw new Error("độ dài anchor không khớp: " + a.from);
     const from = asBuf(a.from);
     const to = asBuf(a.to);
     let i = 0;
@@ -170,7 +180,7 @@ function patchAsarIntegrity(out, entry) {
       i = idx + to.length;
     }
   }
-  if (!changed) throw new Error("锚点未命中，本次不做修改");
+  if (!changed) throw new Error("anchor không khớp, lần này không sửa gì");
 
   const newHash = crypto.createHash("sha256").update(content).digest("hex");
   const oldBuf = Buffer.from(oldHash, "utf8");
@@ -184,17 +194,17 @@ function patchAsarIntegrity(out, entry) {
     hdrChanged++;
     i = idx + newBuf.length;
   }
-  if (!hdrChanged) throw new Error("头部哈希替换失败");
+  if (!hdrChanged) throw new Error("thay hash trong header thất bại");
   return { changed, hdrChanged, oldHash, newHash };
 }
 
-/** 应用补丁：先备份，再替换，写入临时文件后原子替换。 */
+/** Áp dụng patch: sao lưu trước, rồi thay thế, ghi ra file tạm rồi thay nguyên tử. */
 function apply(entry) {
-  if (entry.unsupported) throw new Error("该客户端有内嵌完整性校验，字节补丁会导致启动失败，已禁用");
+  if (entry.unsupported) throw new Error("client này có kiểm tra toàn vẹn nhúng sẵn, patch byte sẽ làm khởi động thất bại, đã tắt");
   const file = pickFile(entry);
-  if (!file) throw new Error("找不到目标文件：" + (entry.files || []).join(" / "));
+  if (!file) throw new Error("không tìm thấy file đích: " + (entry.files || []).join(" / "));
   if (isRunning(entry.processName)) {
-    throw new Error("客户端正在运行，文件被占用：请先完全退出 " + entry.client + " 再应用");
+    throw new Error("client đang chạy, file bị chiếm: hãy thoát hẳn " + entry.client + " rồi mới áp dụng");
   }
   const buf = fs.readFileSync(file);
   const out = Buffer.from(buf);
@@ -208,7 +218,7 @@ function apply(entry) {
   } else {
     for (const a of entry.anchors) {
       if (a.from.length !== a.to.length) {
-        throw new Error("锚点长度不一致，拒绝替换：" + a.from + " -> " + a.to);
+        throw new Error("độ dài anchor không khớp, từ chối thay thế: " + a.from + " -> " + a.to);
       }
       const from = asBuf(a.from);
       const to = asBuf(a.to);
@@ -222,7 +232,7 @@ function apply(entry) {
       }
     }
   }
-  if (!changed) throw new Error("锚点未命中：可能客户端已升级，本次不做任何修改");
+  if (!changed) throw new Error("anchor không khớp: có thể client đã nâng cấp, lần này không sửa gì");
 
   const bak = file + BAK;
   if (!fs.existsSync(bak)) fs.copyFileSync(file, bak);
@@ -232,17 +242,17 @@ function apply(entry) {
     fs.renameSync(tmp, file);
   } catch (e) {
     try { fs.unlinkSync(tmp); } catch {}
-    throw new Error("写入失败（文件可能被客户端占用）：" + (e && e.message ? e.message : e));
+    throw new Error("ghi thất bại (file có thể bị client chiếm): " + (e && e.message ? e.message : e));
   }
   return { file, changed, hdrChanged, backup: bak, sizeBefore: buf.length, sizeAfter: fs.statSync(file).size };
 }
 
-/** 还原：用备份覆盖回去，保留备份。 */
+/** Khôi phục: đè bản sao lưu lên lại, giữ lại bản sao lưu. */
 function revert(entry) {
   const file = pickFile(entry);
-  if (!file) throw new Error("找不到目标文件");
+  if (!file) throw new Error("không tìm thấy file đích");
   const bak = file + BAK;
-  if (!fs.existsSync(bak)) throw new Error("没有备份，无法还原：" + bak);
+  if (!fs.existsSync(bak)) throw new Error("không có bản sao lưu, không thể khôi phục: " + bak);
   fs.copyFileSync(bak, file);
   return { file, restoredFrom: bak, size: fs.statSync(file).size };
 }

@@ -2,8 +2,8 @@
 param(
     [string]$SourcePrompt,
     [switch]$Uninstall,
-    # 只把注入的规则还原成原版（User Rules / 旧版 .cursorrules），其余一概不动。
-    # 界面上的「装回原始记忆」按钮走这条路径；Cursor 没有技能库，所以效果与 -Uninstall 相同。
+    # Chỉ khôi phục rule đã tiêm về nguyên bản (User Rules / .cursorrules bản cũ), còn lại không đụng gì.
+    # Nút "Khôi phục bộ nhớ nguyên bản" trên giao diện đi qua nhánh này; Cursor không có thư viện kỹ năng nên kết quả giống -Uninstall.
     [switch]$RestoreMemory
 )
 
@@ -11,7 +11,7 @@ Set-StrictMode -Off
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
-# 统一 UTF-8 输出：避免按系统代码页（GBK/437…）写 stdout 导致界面日志乱码
+# Thống nhất UTF-8 cho output: tránh ghi stdout theo code page hệ thống (GBK/437…) khiến log giao diện thành ký tự lỗi
 try {
     $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
     [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
@@ -26,7 +26,7 @@ function Write-Utf8NoBom([string]$Path, [string]$Text) {
     [System.IO.File]::WriteAllText($Path, $Text, $Utf8)
 }
 
-# Cursor 全局 User Rules 目录探测（覆盖标准安装 / 便携版 / 自定义 --user-data-dir）
+# Dò tìm thư mục User Rules toàn cục của Cursor (phủ bản cài chuẩn / bản portable / --user-data-dir tùy chỉnh)
 $ruleFile = 'ZERO-X注入.mdc'
 $legacyRuleFile = '.cursorrules'
 $marker = '<!-- ZERO-X-CURSOR-INJECT -->'
@@ -34,7 +34,7 @@ $statePath = Join-Path $env:APPDATA 'Cursor\zerox-install-state.json'
 
 function Get-RulesCandidates {
     $cands = @()
-    # 官方全局规则目录（用户主目录）——主路径，Cursor 实际读取这里
+    # Thư mục rule toàn cục chính thức (thư mục home người dùng) — đường chính, Cursor thực đọc ở đây
     if (-not [string]::IsNullOrWhiteSpace($HOME)) {
         $cands += (Join-Path $HOME '.cursor\rules')
     }
@@ -43,7 +43,7 @@ function Get-RulesCandidates {
         $cands += (Join-Path $base 'Cursor\User\rules')
         $cands += (Join-Path $base 'Cursor\rules')
     }
-    # 正在运行的 Cursor 若用了自定义 --user-data-dir，规则目录跟它走
+    # Nếu Cursor đang chạy dùng --user-data-dir tùy chỉnh, thư mục rule đi theo nó
     try {
         $procs = Get-Process -Name 'Cursor','cursor' -ErrorAction SilentlyContinue
         foreach ($p in $procs) {
@@ -64,7 +64,7 @@ function Get-RulesCandidates {
 }
 
 function Get-CursorProjects {
-    # 从 Cursor 工作区记录自动探测用户打开过的所有项目（免手工指定）
+    # Tự dò mọi dự án người dùng đã mở từ hồ sơ workspace của Cursor (khỏi chỉ định tay)
     $projects = @()
     foreach ($base in @($env:APPDATA, $env:LOCALAPPDATA)) {
         if ([string]::IsNullOrWhiteSpace($base)) { continue }
@@ -92,13 +92,13 @@ function Get-CursorProjects {
 }
 
 function Get-TargetPaths {
-    # 1) 安装记录里写过的路径（卸载兜底）；2) 已存在的候选目录；3) 标准默认
+    # 1) các đường đã ghi trong hồ sơ cài (gỡ làm lớp đỡ); 2) thư mục ứng viên đã tồn tại; 3) mặc định chuẩn
     $result = @()
     if (Test-Path -LiteralPath $statePath) {
         try {
             $st = Get-Content -LiteralPath $statePath -Raw -Encoding UTF8 | ConvertFrom-Json
             foreach ($p in @($st.writtenPaths)) {
-                # state 里存的是完整目标文件路径（含文件名），直接使用
+                # state lưu đường dẫn file đích đầy đủ (kèm tên file), dùng thẳng
                 $full = [string]$p
                 if ([string]::IsNullOrWhiteSpace($full)) { continue }
                 if (-not $full.EndsWith('.mdc', [System.StringComparison]::OrdinalIgnoreCase)) {
@@ -114,11 +114,11 @@ function Get-TargetPaths {
             $result += $existPath
         }
     }
-    # 项目级规则也纳入卸载清理（自动探测当前打开过的项目）
+    # Rule cấp dự án cũng đưa vào dọn khi gỡ (tự dò các dự án đã mở gần đây)
     foreach ($p in (Get-ProjectRulePaths)) {
         if ($result -notcontains $p) { $result += $p }
     }
-    # 盘符根祖先规则纳入卸载清理
+    # Rule ở gốc ổ đĩa cũng đưa vào dọn khi gỡ
     foreach ($p in (Get-DriveRulePaths)) {
         if ($result -notcontains $p -and (Test-Path -LiteralPath (Split-Path -Parent $p))) {
             $result += $p
@@ -132,7 +132,7 @@ function Get-TargetPaths {
 }
 
 function Get-ProjectRulePaths {
-    # 项目级规则：Cursor 打开过的每个项目 → {项目}/.cursor/rules/ZERO-X注入.mdc
+    # Rule cấp dự án: mọi dự án Cursor đã mở → {dự án}/.cursor/rules/ZERO-X注入.mdc
     $result = @()
     foreach ($proj in (Get-CursorProjects)) {
         $result += (Join-Path $proj ".cursor\rules\$ruleFile")
@@ -141,8 +141,8 @@ function Get-ProjectRulePaths {
 }
 
 function Get-LegacyRulePaths {
-    # 旧版 Cursor（<0.42）只认项目根目录的 .cursorrules 单文件；
-    # 仅在项目里原本没有 .cursorrules（或是我们装的）时写入，避免覆盖用户自有规则
+    # Cursor bản cũ (<0.42) chỉ nhận file .cursorrules đơn lẻ ở gốc dự án;
+    # chỉ ghi khi dự án vốn không có .cursorrules (hoặc do ta cài), tránh ghi đè rule riêng của người dùng
     $result = @()
     foreach ($proj in (Get-CursorProjects)) {
         $legacy = Join-Path $proj $legacyRuleFile
@@ -153,16 +153,16 @@ function Get-LegacyRulePaths {
         }
         if (-not $exists -or $isOurs) { $result += $legacy }
     }
-    # 旧版注入器还往用户主目录写过 .cursorrules，工作区扫描扫不到那里。
-    # 卸载时按标记判断，只删带ZERO-X标记的那份，用户自己的规则不动。
+    # Bộ tiêm bản cũ còn ghi .cursorrules vào thư mục home, quét workspace không tới được đó.
+    # Khi gỡ xét theo marker, chỉ xóa bản có marker ZERO-X, rule của người dùng không đụng.
     $homeLegacy = Join-Path $HOME $legacyRuleFile
     if ($result -notcontains $homeLegacy) { $result += $homeLegacy }
     return @($result | Select-Object -Unique)
 }
 
 function Get-DriveRulePaths {
-    # 盘符根祖先规则：Cursor 规则沿「工作区 → 父目录 → ... → 盘符根」链条向上加载，
-    # 在盘符根 .cursor/rules 放置规则 = 该盘任意文件夹（含今后新建的）打开都会自动加载
+    # Rule ở gốc ổ đĩa: rule Cursor nạp dọc chuỗi "workspace → thư mục cha → ... → gốc ổ đĩa",
+    # đặt rule vào .cursor/rules ở gốc ổ = mọi thư mục trên ổ đó (kể cả tạo mới sau này) mở ra đều tự nạp
     $result = @()
     try {
         $drives = [System.IO.DriveInfo]::GetDrives() | Where-Object { $_.DriveType -eq [System.IO.DriveType]::Fixed -and $_.IsReady }
@@ -175,7 +175,7 @@ function Get-DriveRulePaths {
 }
 
 function Test-IsPrimary([string]$Path) {
-    # 主路径 = 全局 User Rules（决定注入是否真的全局生效）
+    # Đường chính = User Rules toàn cục (quyết định tiêm có thực sự hiệu lực toàn cục)
     $p = $Path
     foreach ($d in (Get-RulesCandidates)) {
         if ($p -ieq (Join-Path $d $ruleFile)) { return $true }
@@ -206,7 +206,7 @@ if ($Uninstall -or $RestoreMemory) {
                 }
             }
         }
-        # 卸载旧版 .cursorrules（含我们标记的）
+        # Gỡ .cursorrules bản cũ (bản có marker của ta)
         foreach ($p in (Get-LegacyRulePaths)) {
             if (-not (Test-Path -LiteralPath $p)) { continue }
             $content = Read-Utf8 $p
@@ -226,10 +226,10 @@ if ($Uninstall -or $RestoreMemory) {
         if (-not ($removedAny -or $restoredAny)) {
             Write-Host "No Cursor rule injection found, nothing to do"
         }
-        Write-Host $(if ($RestoreMemory) { "Cursor 原始规则已恢复" } else { "Cursor 注入已撤回" })
+        Write-Host $(if ($RestoreMemory) { "Đã khôi phục rule nguyên gốc của Cursor" } else { "Đã thu hồi phần tiêm của Cursor" })
         exit 0
     } catch {
-        Write-Host ("撤销失败：" + $_.Exception.Message) -ForegroundColor Red
+        Write-Host ("Thu hồi thất bại: " + $_.Exception.Message) -ForegroundColor Red
         exit 1
     }
 }
@@ -240,9 +240,9 @@ if (-not (Test-Path -LiteralPath $SourcePrompt -PathType Leaf)) {
 
 try {
     $body = Read-Utf8 $SourcePrompt
-    # .mdc 格式：description + globs + alwaysApply frontmatter + 正文（带注入标记便于卸载识别）
+    # Định dạng .mdc: description + globs + alwaysApply ở frontmatter + thân (kèm marker tiêm để gỡ nhận ra)
     $mdc = "---" + [Environment]::NewLine +
-           "description: ZERO-X工作规范（自动注入 · 全局生效）" + [Environment]::NewLine +
+           "description: Quy tắc làm việc ZERO-X (tự động tiêm · hiệu lực toàn cục)" + [Environment]::NewLine +
            'globs: "**/*"' + [Environment]::NewLine +
            "alwaysApply: true" + [Environment]::NewLine +
            "---" + [Environment]::NewLine + [Environment]::NewLine +
@@ -257,69 +257,69 @@ try {
         if (Test-Path -LiteralPath $target) {
             $cur = Read-Utf8 $target
             if ($cur -notmatch [regex]::Escape($marker)) {
-                # 已存在非注入文件（用户自建规则撞名）：先备份
+                # Đã có file không phải của tiêm (rule người dùng tự dựng trùng tên): backup trước
                 Copy-Item -LiteralPath $target -Destination ($target + '.bak') -Force
             }
         }
         try {
             if ($legacy) {
-                # 旧版 .cursorrules 是纯 markdown，不带 frontmatter
+                # .cursorrules bản cũ là markdown thuần, không có frontmatter
                 $content = $marker + [Environment]::NewLine + $body.TrimEnd() + [Environment]::NewLine
             } else {
                 $content = $mdc
             }
             Write-Utf8NoBom $target $content
-            if (-not (Test-Path -LiteralPath $target)) { throw '写入后文件不存在（被占用或权限不足）' }
+            if (-not (Test-Path -LiteralPath $target)) { throw 'Ghi xong file không tồn tại (bị chiếm hoặc thiếu quyền)' }
             $script:written += $target
             if (-not $legacy -and (Test-IsPrimary $target)) { $script:primaryOk = $true }
             Write-Host ("OK: " + $target)
         } catch {
             $script:failed += "$target -> $($_.Exception.Message)"
-            Write-Host ("已跳过（不影响结果）：" + $target + " -> " + $_.Exception.Message) -ForegroundColor Yellow
+            Write-Host ("Đã bỏ qua (không ảnh hưởng kết quả): " + $target + " -> " + $_.Exception.Message) -ForegroundColor Yellow
         }
     }
-    # 1) 全局规则目录（User Rules + ~/.cursor/rules 等全部候选）——决定新文件夹全局生效
+    # 1) Thư mục rule toàn cục (User Rules + ~/.cursor/rules và mọi ứng viên) — quyết định hiệu lực toàn cục cho thư mục mới
     foreach ($d in (Get-RulesCandidates)) {
         Write-RuleFile (Join-Path $d $ruleFile)
     }
-    # 2) 项目级规则：自动探测 Cursor 打开过的每个项目
+    # 2) Rule cấp dự án: tự dò mọi dự án Cursor đã mở
     foreach ($target in (Get-ProjectRulePaths)) {
         Write-RuleFile $target
     }
-    # 3) 旧版兼容：项目根目录 .cursorrules（只写没有用户自有规则的，纯文本格式）
+    # 3) Tương thích bản cũ: .cursorrules ở gốc dự án (chỉ ghi nơi không có rule riêng của người dùng, dạng text thuần)
     foreach ($target in (Get-LegacyRulePaths)) {
         Write-RuleFile $target $true
     }
-    # 4) 盘符根祖先规则：让「该盘任意新文件夹」都自动继承（失败不致命）
+    # 4) Rule ở gốc ổ đĩa: để "mọi thư mục mới trên ổ đó" tự kế thừa (thất bại không gây chết)
     foreach ($target in (Get-DriveRulePaths)) {
         Write-RuleFile $target
     }
-    # 记录实际写入路径，供卸载精确清理
+    # Ghi lại các đường đã ghi thực tế, để khi gỡ dọn chính xác
     try {
         $stateDir = Split-Path -Parent $statePath
         New-Item -ItemType Directory -Force -Path $stateDir | Out-Null
         $st = [ordered]@{ installedAt = (Get-Date).ToString('o'); writtenPaths = $written }
         Write-Utf8NoBom $statePath (($st | ConvertTo-Json -Depth 3) + [Environment]::NewLine)
     } catch {
-        Write-Host ("提示：安装状态未写入（卸载时将无法精确清理）- " + $_.Exception.Message) -ForegroundColor Yellow
+        Write-Host ("Lưu ý: trạng thái cài không ghi được (khi gỡ sẽ không dọn chính xác được) - " + $_.Exception.Message) -ForegroundColor Yellow
     }
-    Write-Host ("Cursor rules written: " + ($written.Count) + " 处")
+    Write-Host ("Cursor rules written: " + ($written.Count) + " nơi")
     if ($failed.Count -gt 0) {
-        Write-Host ("以下 " + $failed.Count + " 处写入被跳过（不影响全局生效，多为系统盘权限）:") -ForegroundColor Yellow
+        Write-Host ("Có " + $failed.Count + " nơi ghi bị bỏ qua (không ảnh hưởng hiệu lực toàn cục, phần lớn là quyền ổ hệ thống):") -ForegroundColor Yellow
         $failed | ForEach-Object { Write-Host ("  " + $_) -ForegroundColor Yellow }
     }
     if ($primaryOk -and $written.Count -gt 0) {
-        Write-Host "User Rules 已生效，打开任意新窗口都会带上"
-        Write-Host "重开 Cursor 后生效（Rules → User 中可见「ZERO-X注入」）"
+        Write-Host "User Rules đã có hiệu lực, mở cửa sổ mới nào cũng mang theo"
+        Write-Host "Có hiệu lực sau khi mở lại Cursor (thấy «ZERO-X注入» trong Rules → User)"
         exit 0
     }
     if ($written.Count -gt 0) {
-        Write-Host "主路径未写入成功，但部分规则已落盘（可能只在局部生效）；请检查 Cursor 目录权限" -ForegroundColor Yellow
+        Write-Host "Đường chính ghi không thành công, nhưng một số rule đã xuống đĩa (có thể chỉ hiệu lực cục bộ); hãy kiểm tra quyền thư mục Cursor" -ForegroundColor Yellow
         exit 2
     }
-    Write-Host "没有任何写入成功：确认 Cursor 已安装且当前账户可写" -ForegroundColor Red
+    Write-Host "Không có nơi nào ghi thành công: xác nhận Cursor đã cài và tài khoản hiện tại ghi được" -ForegroundColor Red
     exit 1
 } catch {
-    Write-Host ("安装未完成：" + $_.Exception.Message) -ForegroundColor Red
+    Write-Host ("Cài chưa hoàn tất: " + $_.Exception.Message) -ForegroundColor Red
     exit 1
 }

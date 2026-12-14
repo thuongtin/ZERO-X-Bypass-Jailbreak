@@ -2,7 +2,7 @@
   "name": "zerox-free",
   "version": "4.5.7",
   "private": true,
-  "description": "ZERO-X破甲 · 桌面版",
+  "description": "ZERO-X ArmorBreak · Bản desktop",
   "main": "electron/main.cjs",
   "scripts": {
     "dev": "vite",
@@ -31,7 +31,7 @@
   },
   "build": {
     "appId": "com.zerox.desktop",
-    "productName": "ZERO-X破甲",
+    "productName": "ZERO-X ArmorBreak",
     "directories": {
       "output": "release"
     },
@@ -45,6 +45,46 @@
       {
         "from": "install.ps1",
         "to": "install.ps1"
+      },
+      {
+        "from": "install.sh",
+        "to": "install.sh"
+      },
+      {
+        "from": "install-zcode.sh",
+        "to": "install-zcode.sh"
+      },
+      {
+        "from": "install-cursor.sh",
+        "to": "install-cursor.sh"
+      },
+      {
+        "from": "install-claude.sh",
+        "to": "install-claude.sh"
+      },
+      {
+        "from": "install-workbuddy.sh",
+        "to": "install-workbuddy.sh"
+      },
+      {
+        "from": "install-doubao.sh",
+        "to": "install-doubao.sh"
+      },
+      {
+        "from": "install-dsh.sh",
+        "to": "install-dsh.sh"
+      },
+      {
+        "from": "install-opencode.sh",
+        "to": "install-opencode.sh"
+      },
+      {
+        "from": "scripts/clear-injected-prompts.sh",
+        "to": "scripts/clear-injected-prompts.sh"
+      },
+      {
+        "from": "scripts/unix",
+        "to": "scripts/unix"
       },
       {
         "from": "scripts/clear-injected-prompts.ps1",
@@ -109,18 +149,40 @@
       "icon": "build/icon.png",
       "signAndEditExecutable": false
     },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "category": "public.app-category.developer-tools",
+      "identity": null,
+      "artifactName": "ZERO-X-ArmorBreak-mac-${version}.${ext}"
+    },
     "portable": {
-      "artifactName": "ZERO-X破甲-免安装版-${version}.${ext}"
+      "artifactName": "ZERO-X-ArmorBreak-portable-${version}.${ext}"
     },
     "nsis": {
-      "artifactName": "ZERO-X破甲-安装版-${version}.${ext}",
+      "artifactName": "ZERO-X-ArmorBreak-setup-${version}.${ext}",
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "ZERO-X破甲",
-      "uninstallDisplayName": "ZERO-X破甲",
+      "shortcutName": "ZERO-X ArmorBreak",
+      "uninstallDisplayName": "ZERO-X ArmorBreak",
       "deleteAppDataOnUninstall": true,
       "include": "build/installer.nsh"
     }

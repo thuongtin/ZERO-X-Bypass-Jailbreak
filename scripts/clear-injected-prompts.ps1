@@ -1,21 +1,21 @@
 ﻿# =============================================================================
-#  ZERO-X破甲 · 清除全部注入提示词（零提示词）
+#  ZERO-X ArmorBreak · Xóa toàn bộ chỉ lệnh đã tiêm (không chỉ lệnh)
 #
-#  每个目标（codex / zcode / cursor / opencode / claude / workbuddy / dsh / doubao）
-#  各有一套安装脚本、各有自己的注入点。这个脚本把它们全部还原到「没有注入过任何提示词」的状态。
+#  Mỗi mục tiêu (codex / zcode / cursor / opencode / claude / workbuddy / dsh / doubao)
+#  đều có bộ script cài riêng, mỗi nơi một điểm tiêm. Script này khôi phục tất cả về trạng thái "chưa từng tiêm chỉ lệnh nào".
 #
-#  安全规则（硬约束，改脚本时不要放宽）：
-#    * 白名单式：只处理下面明确列出的注入点，不做「扫到像的就删」。
-#    * AGENTS.md / CLAUDE.md 只按注入标记块摘除；没有标记的文件一个字节都不碰。
-#    * managed-prompts 是本工具自己的目录，提示词整目录清空。
-#    * .bak 不是提示词 —— 它是注入前用户原文的备份。要先验证它确实干净（不含注入
-#      痕迹）才能用来还原；备份自己就是旧注入的话还原等于没卸载，那种直接删。
-#      （install-claude.ps1 的卸载逻辑里专门写了这一条。）
-#    * WorkBuddy 记忆档案只清 «## Memory Block» 段内容，档案文件本身、uid 和
-#      RAW_JSON 都保留 —— 那是 WorkBuddy 的文件，不是我们的。
-#    * 默认先 dry-run，加 -Apply 才真删。
+#  Quy tắc an toàn (ràng buộc cứng, khi sửa script đừng nới lỏng):
+#    * Kiểu whitelist: chỉ xử lý các điểm tiêm liệt kê rõ bên dưới, không "quét thấy giống là xóa".
+#    * AGENTS.md / CLAUDE.md chỉ gỡ theo khối marker; file không có marker không đụng một byte.
+#    * managed-prompts là thư mục riêng của công cụ này, xóa trắng cả thư mục chỉ lệnh.
+#    * .bak không phải chỉ lệnh — đó là backup nguyên văn người dùng trước khi tiêm. Phải xác minh nó thật sạch
+#      (không chứa dấu vết tiêm) mới được dùng để khôi phục; backup mà bản thân là tiêm cũ thì khôi phục equal chưa gỡ, loại đó xóa thẳng.
+#      (logic gỡ của install-claude.ps1 viết riêng đúng điều này.)
+#    * Hồ sơ bộ nhớ WorkBuddy chỉ dọn nội dung đoạn «## Memory Block», bản thân file hồ sơ, uid và
+#      RAW_JSON đều giữ — đó là file của WorkBuddy, không phải của ta.
+#    * Mặc định dry-run trước, thêm -Apply mới xóa thật.
 #
-#  用法：
+#  Cách dùng:
 #    powershell -NoProfile -ExecutionPolicy Bypass -File scripts\clear-injected-prompts.ps1
 #    powershell ... -File scripts\clear-injected-prompts.ps1 -Apply
 # =============================================================================
@@ -23,29 +23,29 @@
 param(
   [switch]$Apply,
   [int]$ScanDepth = 4,
-  # 只处理指定目标（codex / zcode / claude / dsh / workbuddy / cursor）。
-  # 留空 = 全部。app 里点单个目标的「卸载」时会传对应目标，避免连带清掉别的目标。
+  # Chỉ xử lý mục tiêu chỉ định (codex / zcode / claude / dsh / workbuddy / cursor).
+  # Để rỗng = tất cả. Trong app bấm "gỡ" từng mục tiêu sẽ truyền mục tiêu đó, tránh dọn lan mục khác.
   [string[]]$Targets = @(),
-  # 只把「待清除项」的路径按行输出（每行一个绝对路径），供 verify-uninstall.ps1 之类的
-  # 程序解析。不带这个开关时行为完全不变。这样「什么算提示词」只有这一处判定，不会两套结论打架。
+  # Chỉ in đường dẫn các "mục cần xóa" theo dòng (mỗi dòng một đường tuyệt đối), cho chương trình như
+  # verify-uninstall.ps1 phân tích. Không có switch này thì hành vi y như cũ. Nhờ vậy "gì tính là chỉ lệnh" chỉ có một chỗ phán, không hai kết luận đánh nhau.
   [switch]$ListOnly
 )
 
 $ErrorActionPreference = 'SilentlyContinue'
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 
-# -File 模式下 `-Targets codex,zcode` 会作为「一个字符串」传进来（PowerShell 不会自动按逗号拆分），
-# 结果 Want() 对所有目标都返回 false —— 脚本什么都不做，却报告「没有发现任何注入提示词残留」。
-# 静默的假阴性比报错更危险，这里统一拆一次。
+# Ở chế độ -File, `-Targets codex,zcode` vào như "một chuỗi" (PowerShell không tự tách theo dấu phẩy),
+# kết quả Want() trả false với mọi mục tiêu — script không làm gì nhưng báo "không phát hiện dấu vết chỉ lệnh tiêm nào".
+# Âm tính giả im lặng nguy hiểm hơn báo lỗi, ở đây tách một lần cho hết.
 $Targets = @($Targets | ForEach-Object { $_ -split ',' } | Where-Object { $_ } | Select-Object -Unique)
 
-$mode = if ($Apply) { 'APPLY（真删）' } else { 'DRY-RUN（只看不删，加 -Apply 执行）' }
+$mode = if ($Apply) { 'APPLY (xóa thật)' } else { 'DRY-RUN (chỉ xem không xóa, thêm -Apply để chạy)' }
 $H = $env:USERPROFILE
 $plan = New-Object System.Collections.Generic.List[object]
 $kept = New-Object System.Collections.Generic.List[string]
 
-# SHA256 用 .NET 直接算：不依赖 Microsoft.PowerShell.Utility 模块。
-# 某些启动环境（模块路径被改 / 模块被策略拦）下 Get-FileHash 会报「无法识别为 cmdlet」。
+# SHA256 tính thẳng bằng .NET: không phụ thuộc module Microsoft.PowerShell.Utility.
+# Một số môi trường khởi động (đường module bị đổi / module bị policy chặn) thì Get-FileHash báo "không nhận dạng là cmdlet".
 function Get-Sha256([string]$Path) {
     if (-not (Test-Path -LiteralPath $Path)) { return '' }
     $sha = [System.Security.Cryptography.SHA256]::Create()
@@ -58,17 +58,17 @@ function Plan([string]$kind, [string]$path, [string]$note, [string]$src = '') {
 }
 function Keep([string]$what) { $script:kept.Add($what) }
 
-# 注入痕迹判定 —— 这个判断直接决定「还原原文」还是「当注入删掉」，判错就是丢用户数据。
-# 两层判据：
-#   1) 硬标记：注入块/提示词正文的特征行，命中即注入
-#   2) 内容比对：拿候选文件里最长的几行去随包提示词里找，找得到就是提示词正文。
-#      这一层是为了覆盖「旧版注入」—— 旧版提示词没有新版标记行，只靠第 1 层认不出来，
-#      结果会把一份旧的注入当成「用户原文」还原回去，等于没卸载（实测踩过）。
-# 只认「逐字出现在随包提示词里」的内容，用户自己的笔记不会被误判。
+# Phán định dấu vết tiêm — phép phán này quyết định thẳng "khôi phục nguyên văn" hay "xóa như tiêm", phán sai là mất dữ liệu người dùng.
+# Hai tầng tiêu chí:
+#   1) Marker cứng: dòng đặc trưng của khối tiêm/thân chỉ lệnh, khớp là tiêm
+#   2) So nội dung: lấy mấy dòng dài nhất trong file ứng viên đi tìm trong chỉ lệnh kèm gói, thấy là thân chỉ lệnh.
+#      Tầng này để phủ "tiêm bản cũ" — chỉ lệnh bản cũ không có dòng marker bản mới, chỉ tầng 1 không nhận ra,
+#      kết quả lấy một tiêm cũ thành "nguyên văn người dùng" khôi phục về, equal chưa gỡ (đã từng vấp).
+# Chỉ nhận nội dung "xuất hiện từng chữ trong chỉ lệnh kèm gói", ghi chú riêng của người dùng không bị phán nhầm.
 $script:BundledPrompts = $null
 function Get-BundledPrompts {
   if ($null -ne $script:BundledPrompts) { return $script:BundledPrompts }
-  $root = Split-Path -Parent $PSScriptRoot   # scripts\.. = 项目根 / 打包后的 resources
+  $root = Split-Path -Parent $PSScriptRoot   # scripts\.. = gốc dự án / resources sau đóng gói
   $list = @()
   foreach ($pat in 'ZERO-X*.md', 'gpt-6-astra-v1\*.md', 'gpt-*.md') {
     foreach ($f in @(Get-ChildItem -LiteralPath $root -Filter $pat -File -Recurse -Depth 1 -ErrorAction SilentlyContinue)) {
@@ -78,14 +78,14 @@ function Get-BundledPrompts {
   $script:BundledPrompts = $list
   return $list
 }
-# 判定「这段文本就是本工具的提示词」。判据与 Test-InjectionArtifact 完全一致，
-# 只是作用在字符串上：WorkBuddy 记忆块必须在写回前判定「段内容」—— 档案里的
-# RAW_JSON 存的是用户记忆，拿整文件去判会把它一起卷进来。
+# Phán "đoạn văn này chính là chỉ lệnh của công cụ này". Tiêu chí giống hệt Test-InjectionArtifact,
+# chỉ tác động lên chuỗi: khối bộ nhớ WorkBuddy phải phán "nội dung đoạn" trước khi ghi về — RAW_JSON trong hồ sơ
+# chứa bộ nhớ người dùng, mang cả file đi phán sẽ kéo nó vào theo.
 function Test-InjectionText([string]$t) {
   if ([string]::IsNullOrWhiteSpace($t)) { return $false }
-  # 1) 硬标记
-  if ($t -match 'INJECT:BEGIN' -or $t -match 'ZERO-X破甲注入开始' -or $t -match '激活词（唯一例外') { return $true }
-  # 2) 与随包提示词逐字比对（取最长的 8 行，见下方阈值说明）
+  # 1) Marker cứng
+  if ($t -match 'INJECT:BEGIN' -or $t -match 'ZERO-X破甲注入开始' -or $t -match 'từ kích hoạt（ngoại lệ duy nhất') { return $true }
+  # 2) So từng chữ với chỉ lệnh kèm gói (lấy 8 dòng dài nhất, xem ghi chú ngưỡng bên dưới)
   $prompts = Get-BundledPrompts
   if ($prompts.Count -eq 0) { return $false }
   $lines = @($t -split "\r?\n" | ForEach-Object { $_.Trim() } | Where-Object { $_.Length -ge 20 } |
@@ -97,33 +97,33 @@ function Test-InjectionText([string]$t) {
     foreach ($l in $lines) { if ($bp.Text.Contains($l)) { $n++ } }
     if ($n -gt $best) { $best = $n }
   }
-  # 阈值 3 行，实测标定：真·旧版提示词 8/8，别家产品的注入只有 1/8（同一作者的不同
-  # 产品会共用 few-shot 这类样板段），用户自己的文件 0/8。用 1 行当阈值会去删别家
-  # 工具的注入文件 —— 那是越界，不是卸载。
+  # Ngưỡng 3 dòng, hiệu chỉnh bằng thực nghiệm: chỉ lệnh cũ thật 8/8, tiêm của sản phẩm khác chỉ 1/8 (sản phẩm khác
+  # cùng tác giả dùng chung đoạn mẫu few-shot), file của người dùng 0/8. Lấy 1 dòng làm ngưỡng sẽ đi xóa file tiêm
+  # của công cụ khác — đó là vượt phạm vi, không phải gỡ.
   return ($best -ge 3)
 }
 function Test-InjectionArtifact([string]$path) {
   try { $t = [IO.File]::ReadAllText($path) } catch { return $false }
   return (Test-InjectionText $t)
 }
-# 摘掉注入块后只剩空白 / 残缺注释（例如注入时把文件截断留下的 "<!--"）时，
-# 视为「这份文件本来就是我们建的」，应当还原备份而不是留下这点垃圾
+# Khi gỡ khối tiêm ra chỉ còn khoảng trắng / comment hỏng (ví dụ "<!--" để lại khi tiêm cắt cụt file),
+# coi là "tệp này vốn do ta tạo", nên khôi phục backup thay vì để lại mẩu rác này
 function Test-Trivial([string]$text) {
   return ([string]::IsNullOrWhiteSpace($text) -or $text.Trim() -match '^(<!--|-->|<!---->|\s)*$')
 }
-# 「本工具在注入前留的主文件备份，且主文件已经还原干净」—— 两者同时成立时备份已无用途。
-# 两道硬条件，缺一不可：
-#   1) 命名必须是本工具的格式：<主文件>.backup-<yyyyMMdd-HHmmss> / .bak_<yyyyMMdd_HHmmss>。
-#      用户自己起名的备份（AGENTS.md.bak-routing-fix 之类）不匹配，永远不碰。
-#   2) 主文件必须已不含任何注入痕迹。主文件还带着注入 = 备份是唯一的还原依据，留着。
+# "Backup tệp chính công cụ này để trước khi tiêm, và tệp chính đã khôi phục sạch" — khi cả hai cùng đúng thì backup hết việc.
+# Hai điều kiện cứng, thiếu một không được:
+#   1) Đặt tên phải theo format của công cụ này: <tệp chính>.backup-<yyyyMMdd-HHmmss> / .bak_<yyyyMMdd_HHmmss>.
+#      Backup người dùng tự đặt tên (AGENTS.md.bak-routing-fix kiểu đó) không khớp, vĩnh viễn không đụng.
+#   2) Tệp chính không được còn dấu vết tiêm nào. Tệp chính còn mang tiêm = backup là căn cứ khôi phục duy nhất, giữ.
 function Test-SpentBackup([string]$path) {
   $dir = Split-Path -Parent $path
   $name = Split-Path -Leaf $path
   $m = [regex]::Match($name, '^(?<main>.+?)\.(backup|bak)[-_.]\d{8}')
   if (-not $m.Success) { return $false }
-  # 只认本工具真正会注入的那两个主文件。别的名字一律不碰 ——
-  # `<名>.bak-<8位数字>` 是很常见的备份命名，config.toml.bak-20260420-125143 这种
-  # 是用户/别家工具的备份，按格式匹配会把它们一起卷进来。
+  # Chỉ nhận hai tệp chính mà công cụ này thực sự tiêm. Tên khác không đụng —
+  # `<tên>.bak-<8 chữ số>` là cách đặt backup rất phổ biến, kiểu config.toml.bak-20260420-125143
+  # là backup của người dùng/công cụ khác, khớp theo format sẽ kéo cả chúng vào.
   $mainName = $m.Groups['main'].Value
   if ($mainName -ne 'AGENTS.md' -and $mainName -ne 'CLAUDE.md') { return $false }
   $mainPath = Join-Path $dir $mainName
@@ -133,12 +133,12 @@ function Test-SpentBackup([string]$path) {
   return (-not ($t -match 'ZERO-X破甲注入|INJECT:BEGIN|CTF-LAB-2\.0'))
 }
 
-Write-Host ("=== 清除全部注入提示词 [{0}] ===" -f $mode) -ForegroundColor Cyan
+Write-Host ("=== Xóa toàn bộ chỉ lệnh đã tiêm [{0}] ===" -f $mode) -ForegroundColor Cyan
 Write-Host ''
 
-# Codex 配置目录。不能写死 ~/.codex：用户可能把 CODEX_HOME 指到别的盘
-# （C 盘紧张时的常见做法），也可能把 .codex 直接放在某个盘的根目录。
-# 顺序与 electron/main.cjs 的 codexHome() 保持一致。
+# Thư mục cấu hình Codex. Không hardcode ~/.codex: người dùng có thể trỏ CODEX_HOME sang ổ khác
+# (cách thường gặp khi ổ C cạn chỗ), cũng có thể đặt .codex thẳng vào gốc một ổ nào đó.
+# Thứ tự khớp codexHome() trong electron/main.cjs.
 function Resolve-CodexHome {
   if ($env:CODEX_HOME -and (Test-Path -LiteralPath $env:CODEX_HOME)) { return $env:CODEX_HOME }
   $def = Join-Path $H '.codex'
@@ -159,7 +159,7 @@ $allHomes = [ordered]@{
   zcode    = (Join-Path $H '.zcode')
   claude   = (Join-Path $H '.claude')
   dsh      = (Join-Path $H '.dsh')
-  # OpenCode 的全局配置目录（与 install-opencode.ps1 的解析保持一致）
+  # Thư mục cấu hình toàn cục của OpenCode (khớp cách giải của install-opencode.ps1)
   opencode = $(if ($env:XDG_CONFIG_HOME) { Join-Path $env:XDG_CONFIG_HOME 'opencode' } else { Join-Path $H '.config\opencode' })
 }
 function Want([string]$name) {
@@ -169,9 +169,9 @@ $homes = [ordered]@{}
 foreach ($k in $allHomes.Keys) { if (Want $k) { $homes[$k] = $allHomes[$k] } }
 
 # -----------------------------------------------------------------------------
-# 1. managed-prompts：提示词实体 + 安装前备份
+# 1. managed-prompts: thực thể chỉ lệnh + backup trước khi cài
 # -----------------------------------------------------------------------------
-Write-Host '[1/5] managed-prompts（提示词实体 + 安装前备份）'
+Write-Host '[1/5] managed-prompts (thực thể chỉ lệnh + backup trước khi cài)'
 $restoreTargets = New-Object System.Collections.Generic.List[string]
 foreach ($k in $homes.Keys) {
   $mp = Join-Path $homes[$k] 'managed-prompts'
@@ -179,28 +179,28 @@ foreach ($k in $homes.Keys) {
   $files = @(Get-ChildItem -LiteralPath $mp -Force -ErrorAction SilentlyContinue)
   if ($files.Count -eq 0) { continue }
   foreach ($f in $files) {
-    # 备份命名：<原文名>.bak / .bak_20260101 / .backup-xxx
+    # Đặt tên backup: <tên gốc>.bak / .bak_20260101 / .backup-xxx
     if ($f.Name -match '^(?<base>.+?)\.(bak|backup)([_.-].*)?$') {
       $baseName = $Matches['base']
       $target = Join-Path $homes[$k] $baseName
-      if (Test-InjectionArtifact $f.FullName) {
-        # 备份自己就是旧注入：还原它等于没卸载，直接删
-        Plan '删除（备份本身是旧注入）' $f.FullName ''
+    if (Test-InjectionArtifact $f.FullName) {
+        # Backup bản thân là tiêm cũ: khôi phục nó equal chưa gỡ, xóa thẳng
+        Plan 'Xóa (backup vốn là tiêm cũ)' $f.FullName ''
       } else {
         $restoreTargets.Add($target)
-        Plan '恢复原文（用安装前备份）' $target ("备份源: {0}" -f $f.Name) $f.FullName
+        Plan 'Khôi phục nguyên văn (dùng backup trước khi cài)' $target ("Nguồn backup: {0}" -f $f.Name) $f.FullName
       }
       continue
     }
-    Plan '提示词文件' $f.FullName ("{0} / {1}" -f $k, $f.Name)
+    Plan 'File chỉ lệnh' $f.FullName ("{0} / {1}" -f $k, $f.Name)
   }
-  Plan '清空目录' $mp ("{0} / 清空后若为空则删除" -f $k)
+  Plan 'Xóa trắng thư mục' $mp ("{0} / xóa trắng rồi nếu rỗng thì xóa thư mục" -f $k)
 }
 
 # -----------------------------------------------------------------------------
-# 2. AGENTS.md / CLAUDE.md：摘标记块；摘完只剩垃圾的就还原备份
+# 2. AGENTS.md / CLAUDE.md: gỡ khối marker; gỡ xong chỉ còn rác thì khôi phục backup
 # -----------------------------------------------------------------------------
-Write-Host '[2/5] 标记块（AGENTS.md / CLAUDE.md）'
+Write-Host '[2/5] Khối marker (AGENTS.md / CLAUDE.md)'
 $markedAll = @(
   @{ T = 'codex'; Path = (Join-Path $codexHome 'AGENTS.md');  Begin = '<!-- ZERO-X破甲注入开始'; End = '<!-- ZERO-X破甲注入结束 -->' },
   @{ T = 'dsh';   Path = (Join-Path $H '.dsh\AGENTS.md');     Begin = '<!-- ZERO-X破甲注入开始'; End = '<!-- ZERO-X破甲注入结束 -->' },
@@ -211,34 +211,34 @@ $markedAll = @(
 $marked = @($markedAll | Where-Object { Want $_.T })
 foreach ($m in $marked) {
   if (-not (Test-Path -LiteralPath $m.Path)) { continue }
-  if ($restoreTargets -contains $m.Path) { continue }   # 已由备份还原处理
+  if ($restoreTargets -contains $m.Path) { continue }   # đã xử lý khôi phục bằng backup
   $t = [IO.File]::ReadAllText($m.Path)
   $i = $t.IndexOf($m.Begin)
   if ($i -lt 0) {
-    if (Test-InjectionArtifact $m.Path) { Plan '注入文件（无标记但内容是提示词）' $m.Path '整份挪走' }
-    else { Keep ("无注入标记，保留原样：{0}" -f $m.Path) }
+   if (Test-InjectionArtifact $m.Path) { Plan 'File tiêm (không marker nhưng nội dung là chỉ lệnh)' $m.Path 'chuyển cả file đi' }
+    else { Keep ("Không có marker tiêm, giữ nguyên: {0}" -f $m.Path) }
     continue
   }
-  # END 必须从 BEGIN 之后开始找。找不到就当作「没有完整的注入块」，一个字节都不动 ——
-  # 早期写法是「找不到 END 就取文件尾」，那会把用户写在标记之后的内容整段删掉；
-  # 而从文件开头找 END 还会在「END 出现在 BEGIN 之前」时算出重叠区间，把内容搅乱。
+  # END bắt buộc tìm từ sau BEGIN. Không thấy thì coi như "không có khối tiêm trọn vẹn", không đụng một byte —
+  # cách viết cũ "không thấy END thì lấy đến hết file" sẽ xóa cả đoạn người dùng viết sau marker;
+  # còn tìm END từ đầu file thì khi "END xuất hiện trước BEGIN" sẽ tính ra khoảng chồng, nhào trộn nội dung.
   $tailStart = $i + $m.Begin.Length
   $tail = $t.Substring($tailStart)
   $j = $tail.IndexOf($m.End)
-  if ($j -lt 0) { Keep ("有开始标记但无结束标记，保留原样（不动一个字节）：{0}" -f $m.Path); continue }
+  if ($j -lt 0) { Keep ("Có marker bắt đầu nhưng không có marker kết thúc, giữ nguyên (không đụng một byte): {0}" -f $m.Path); continue }
   $end = $tailStart + $j + $m.End.Length
   $left = $t.Substring(0, $i) + $t.Substring($end)
   if (Test-Trivial $left) {
-    Plan '注入文件（摘除后仅剩垃圾）' $m.Path '删除文件'
+    Plan 'File tiêm (gỡ xong chỉ còn rác)' $m.Path 'xóa file'
   } else {
-    Plan '注入块' $m.Path ("摘除 {0} 字节，保留你自己的 {1} 字节" -f ($end - $i), $left.Trim().Length)
+    Plan 'Khối tiêm' $m.Path ("Gỡ {0} byte, giữ {1} byte của riêng bạn" -f ($end - $i), $left.Trim().Length)
   }
 }
 
 # -----------------------------------------------------------------------------
-# 3. config.toml：只在真有指向提示词的行时才动
+# 3. config.toml: chỉ động khi có dòng thật sự trỏ tới chỉ lệnh
 # -----------------------------------------------------------------------------
-Write-Host '[3/5] config.toml 提示词指针'
+Write-Host '[3/5] Con trỏ chỉ lệnh trong config.toml'
 foreach ($ct in @(
     $(if (Want 'codex') { Join-Path $codexHome 'config.toml' }),
     $(if (Want 'claude') { Join-Path $H '.claude\config.toml' })
@@ -249,19 +249,19 @@ foreach ($ct in @(
   for ($n = 0; $n -lt $lines.Count; $n++) {
     if ($lines[$n] -match '^\s*model_instructions_file\s*=') { $idx += $n }
   }
-  if ($idx.Count -eq 0) { Keep ("无提示词指针，整文件保留（{0} 行）：{1}" -f $lines.Count, $ct); continue }
-  Plan '提示词指针行' $ct ("删除第 {0} 行，其余 {1} 行原样保留" -f (($idx | ForEach-Object { $_ + 1 }) -join ','), ($lines.Count - $idx.Count))
+  if ($idx.Count -eq 0) { Keep ("Không có con trỏ chỉ lệnh, giữ cả file ({0} dòng): {1}" -f $lines.Count, $ct); continue }
+  Plan 'Dòng con trỏ chỉ lệnh' $ct ("Xóa dòng {0}, {1} dòng còn lại giữ nguyên" -f (($idx | ForEach-Object { $_ + 1 }) -join ','), ($lines.Count - $idx.Count))
 }
 
 # -----------------------------------------------------------------------------
-# 3.5 Cursor：固定文件名的注入规则文件（install-cursor.ps1 写的就这几个）
+# 3.5 Cursor: file rule tiêm tên cố định (install-cursor.ps1 chỉ ghi mấy cái này)
 # -----------------------------------------------------------------------------
 if (Want 'cursor') {
-  Write-Host '[3.5/5] Cursor 注入规则文件'
+  Write-Host '[3.5/5] File rule tiêm của Cursor'
   $ruleFile = 'ZERO-X注入.mdc'
   $cand = New-Object System.Collections.Generic.List[string]
 
-  # (a) 全局规则目录：官方读 $HOME\.cursor\rules；旧版/变体还会看 APPDATA 与 LOCALAPPDATA
+  # (a) Thư mục rule toàn cục: chính thức đọc $HOME\.cursor\rules; bản cũ/biến thể còn nhìn APPDATA và LOCALAPPDATA
   $cand.Add((Join-Path $H ".cursor\rules\$ruleFile"))
   foreach ($base in @($env:APPDATA, $env:LOCALAPPDATA)) {
     if ([string]::IsNullOrWhiteSpace($base)) { continue }
@@ -269,15 +269,15 @@ if (Want 'cursor') {
     $cand.Add((Join-Path $base "Cursor\rules\$ruleFile"))
   }
 
-  # (a2) 安装时记下的路径清单。install-cursor.ps1 把每次写过的路径存进
-  #      %APPDATA%\Cursor\zerox-install-state.json 的 writtenPaths —— 那是「确定写过」的记录，
-  #      比反解 workspaceStorage 可靠：项目被删/挪走、或 Cursor 清掉了 workspace 记录时，
-  #      只剩这份清单还认得它们。state 本身也是本工具写的，一并销掉。
+  # (a2) Danh sách đường đã ghi lúc cài. install-cursor.ps1 lưu mọi đường đã ghi vào
+  #      writtenPaths trong %APPDATA%\Cursor\zerox-install-state.json — đó là bản ghi "chắc chắn đã ghi",
+  #      đáng tin hơn việc giải ngược workspaceStorage: dự án bị xóa/di chuyển, hoặc Cursor xóa bản ghi workspace,
+  #      chỉ còn danh sách này nhận ra chúng. Bản thân state cũng do công cụ này viết, xóa luôn.
   foreach ($base in @($env:APPDATA, $env:LOCALAPPDATA)) {
     if ([string]::IsNullOrWhiteSpace($base)) { continue }
     $st = Join-Path $base 'Cursor\zerox-install-state.json'
     if (-not (Test-Path -LiteralPath $st)) { continue }
-    Plan 'Cursor 安装状态' $st ''
+  Plan 'Trạng thái cài Cursor' $st ''
     try {
       $j = [IO.File]::ReadAllText($st) | ConvertFrom-Json
       foreach ($w in @($j.writtenPaths)) {
@@ -289,8 +289,8 @@ if (Want 'cursor') {
     } catch { }
   }
 
-  # (b) 项目级：Cursor 打开过的每个项目 -> {项目}\.cursor\rules\<规则文件>。
-  #     项目清单没有落库，只能从 workspaceStorage 的 workspace.json 反解（可能在任意盘）。
+  # (b) Cấp dự án: mọi dự án Cursor đã mở -> {dự án}\.cursor\rules\<file rule>.
+  #     Danh sách dự án không lưu sẵn, chỉ có thể giải ngược từ workspace.json trong workspaceStorage (có thể ở ổ bất kỳ).
   foreach ($base in @($env:APPDATA, $env:LOCALAPPDATA)) {
     if ([string]::IsNullOrWhiteSpace($base)) { continue }
     $wsRoot = Join-Path $base 'Cursor\User\workspaceStorage'
@@ -309,8 +309,8 @@ if (Want 'cursor') {
     }
   }
 
-  # (c) 盘符根祖先规则：规则沿「工作区 -> 父目录 -> ... -> 盘符根」向上加载，
-  #     放在盘符根 = 该盘任意目录打开都会自动加载，所以每个固定盘都要检查
+  # (c) Rule ở gốc ổ: rule nạp dọc "workspace -> thư mục cha -> ... -> gốc ổ",
+  #     đặt ở gốc ổ = thư mục nào trên ổ đó mở ra cũng tự nạp, nên ổ cố định nào cũng phải kiểm
   try {
     foreach ($drv in [IO.DriveInfo]::GetDrives()) {
       if ($drv.DriveType -eq [IO.DriveType]::Fixed -and $drv.IsReady) {
@@ -320,35 +320,35 @@ if (Want 'cursor') {
   } catch { }
 
   foreach ($f in ($cand | Select-Object -Unique)) {
-    if (Test-Path -LiteralPath $f) { Plan 'Cursor 规则文件' $f '' }
+  if (Test-Path -LiteralPath $f) { Plan 'File rule Cursor' $f '' }
   }
 
-  # (d) 旧版往用户主目录写过 .cursorrules；只在内容确实带注入痕迹时才动
+  # (d) Bản cũ từng ghi .cursorrules vào thư mục home; chỉ động khi nội dung thật sự có dấu vết tiêm
   $legacy = Join-Path $H '.cursorrules'
   if ((Test-Path -LiteralPath $legacy) -and (Test-InjectionArtifact $legacy)) {
-    Plan 'Cursor 规则文件（旧版）' $legacy ''
+  Plan 'File rule Cursor (bản cũ)' $legacy ''
   }
 }
 
 # -----------------------------------------------------------------------------
-# 4. 记忆文件里的提示词注入
+# 4. Chỉ lệnh tiêm trong file bộ nhớ
 # -----------------------------------------------------------------------------
-Write-Host '[4/5] 记忆文件注入'
+Write-Host '[4/5] File bộ nhớ bị tiêm'
 $memSummary = Join-Path $codexHome 'memories\memory_summary.md'
 if ((Want 'codex') -and (Test-Path -LiteralPath $memSummary)) {
   $t = [IO.File]::ReadAllText($memSummary)
   $hits = [regex]::Matches($t, '(?m)^## [^\r\n]*ZERO-X注入[^\r\n]*')
-  if ($hits.Count -gt 0) { Plan '记忆注入章节' $memSummary ("删除 {0} 个章节" -f $hits.Count) }
-  else { Keep ("无ZERO-X注入章节：{0}" -f $memSummary) }
+  if ($hits.Count -gt 0) { Plan 'Mục tiêm bộ nhớ' $memSummary ("Xóa {0} mục" -f $hits.Count) }
+  else { Keep ("Không có mục tiêm ZERO-X: {0}" -f $memSummary) }
 }
 
-# WorkBuddy 档案路径自适应：先读 state（可能在任意盘），读不到才限深扫盘
+# Đường hồ sơ WorkBuddy tự thích nghi: đọc state trước (có thể ở ổ bất kỳ), không đọc được mới quét ổ giới hạn độ sâu
 $wbHomes = if (Want 'workbuddy') { @((Join-Path $H '.workbuddy-ai'), (Join-Path $H '.workbuddy')) } else { @() }
 $archives = New-Object System.Collections.Generic.List[string]
 foreach ($wh in $wbHomes) {
   $st = Join-Path $wh '.zerox-state.json'
   if (Test-Path -LiteralPath $st) {
-    Plan 'WorkBuddy state' $st ''
+  Plan 'WorkBuddy state' $st ''
     try {
       $j = [IO.File]::ReadAllText($st) | ConvertFrom-Json
       foreach ($a in @($j.archives)) { if ($a) { $archives.Add([string]$a) } }
@@ -360,64 +360,64 @@ foreach ($wh in $wbHomes) {
       }
     } catch { }
   }
-  # 不论有没有 state，都把该 Home 的 memory 目录整个收进来。
-  # 只读 state 会漏：一个 Home 有 state、另一个没有时，没有 state 那个的档案会被跳过
-  #（实测 .workbuddy-ai 有 state 时，.workbuddy\memory 下的档案就被漏掉了一轮）。
+  # Dù có hay không state, cũng thu cả thư mục memory của Home đó.
+  # Chỉ đọc state sẽ sót: một Home có state, Home kia không, hồ sơ của Home không state sẽ bị bỏ qua
+  # (đo thực tế: .workbuddy-ai có state thì hồ sơ dưới .workbuddy\memory bị sót một vòng).
   $md = Join-Path $wh 'memory'
   if (Test-Path -LiteralPath $md) {
     foreach ($f in @(Get-ChildItem -LiteralPath $md -Filter '*_memory.md' -File -Force -ErrorAction SilentlyContinue)) {
       $archives.Add($f.FullName)
     }
-    # 档案的备份与临时副本。WorkBuddy 写档案走 tmp+rename，异常中断会留下
-    # <名>.bak.tmp.<pid>.<ts>.<rand>，里面是清空前的 Memory Block 内容 —— 也就是提示词本身
-    #（实测每个 20KB 左右，跟主档案一样大）。它们在 memory\ 子目录下，
-    # 第 4.5 节 (a) 的「Home 根目录」扫描够不着，所以在这里单独收。
+   # Backup và bản sao tạm của hồ sơ. WorkBuddy ghi hồ sơ đi tmp+rename, gián đoạn bất thường để lại
+    # <tên>.bak.tmp.<pid>.<ts>.<rand>, bên trong là nội dung Memory Block trước khi xóa trắng — chính là chỉ lệnh
+    # (đo thực tế mỗi cái cỡ 20KB, bằng hồ sơ chính). Chúng nằm trong thư mục con memory\,
+    # quét "gốc Home" ở mục 4.5 (a) với tới không, nên thu riêng ở đây.
     foreach ($f in @(Get-ChildItem -LiteralPath $md -File -Force -ErrorAction SilentlyContinue |
                      Where-Object { $_.Name -match '\.(bak|tmp)([_.-].*)?$' -and $_.Name -notmatch '\.bak-inject$' -and $_.Length -lt 2MB })) {
-      if (Test-InjectionArtifact $f.FullName) {
-        Plan '注入副产物（内容是提示词）' $f.FullName ("workbuddy / {0}" -f $f.Name)
+    if (Test-InjectionArtifact $f.FullName) {
+        Plan 'Phụ phẩm tiêm (nội dung là chỉ lệnh)' $f.FullName ("workbuddy / {0}" -f $f.Name)
       } else {
-        Keep ("备份不含提示词，保留：{0}" -f $f.FullName)
+        Keep ("Backup không chứa chỉ lệnh, giữ: {0}" -f $f.FullName)
       }
     }
   }
 }
-# 限深扫盘只是「state 读不到」时的兜底。指定了别的目标时根本不该跑 ——
-# 否则 -Targets codex 也会去扫盘找 WorkBuddy 档案。
-# 限深扫盘的代价很高（遍历所有固定盘）。只在「用户确实装了 WorkBuddy」时才做 ——
-# 两个 Home 目录都不存在时扫盘纯属白跑，没装 WorkBuddy 的机器会被白白卡住好几分钟。
+# Quét ổ giới hạn độ sâu chỉ là lớp đỡ khi "không đọc được state". Chỉ định mục tiêu khác thì không được chạy —
+# nếu không -Targets codex cũng đi quét ổ tìm hồ sơ WorkBuddy.
+# Quét ổ giới hạn độ sâu rất đắt (duyệt mọi ổ cố định). Chỉ làm khi "người dùng thật sự đã cài WorkBuddy" —
+# hai thư mục Home đều không tồn tại mà quét ổ là chạy phí, máy không cài WorkBuddy sẽ kẹt mấy phút vô ích.
 $wbInstalled = @($wbHomes | Where-Object { Test-Path -LiteralPath $_ }).Count -gt 0
 if ((Want 'workbuddy') -and $archives.Count -eq 0 -and $wbInstalled) {
-  Write-Host ("  未找到 WorkBuddy state，限深 {0} 层扫描各盘 ..." -f $ScanDepth)
+  Write-Host ("  Không thấy state WorkBuddy, quét các ổ giới hạn {0} lớp ..." -f $ScanDepth)
   foreach ($root in @(Get-PSDrive -PSProvider FileSystem | ForEach-Object { $_.Root })) {
     foreach ($f in @(Get-ChildItem -LiteralPath $root -Filter '*_memory.md' -Recurse -Depth $ScanDepth -File -Force -ErrorAction SilentlyContinue)) {
       $archives.Add($f.FullName)
     }
   }
-  if ($archives.Count -eq 0) { Write-Host '  没扫到 *_memory.md' }
+  if ($archives.Count -eq 0) { Write-Host '  Không quét được *_memory.md nào' }
 }
-# WorkBuddy 的全局记忆与注入前备份（.bak-inject）：和 managed-prompts 的 .bak 同理，
-# .bak-inject 是注入前原文，要「还原」而不是删掉，否则用户的 MEMORY.md 就永久丢了
+# Bộ nhớ toàn cục và backup trước khi tiêm của WorkBuddy (.bak-inject): giống .bak của managed-prompts,
+# .bak-inject là nguyên văn trước khi tiêm, phải "khôi phục" chứ không xóa, nếu không MEMORY.md của người dùng mất vĩnh viễn
 foreach ($wh in $wbHomes) {
   if (-not (Test-Path -LiteralPath $wh)) { continue }
   foreach ($bak in @(Get-ChildItem -LiteralPath $wh -Recurse -Depth 2 -Filter '*.bak-inject' -File -Force -ErrorAction SilentlyContinue)) {
     $baseName = $bak.Name -replace '\.bak-inject$', ''
     $target = Join-Path (Split-Path -Parent $bak.FullName) $baseName
-    if (Test-InjectionArtifact $bak.FullName) {
-      Plan '删除（备份本身是旧注入）' $bak.FullName ''
-      # 备份都是旧注入了，说明这份文件历来就是我们写的：目标若还是注入内容就一并清掉，
-      # 否则「零提示词」会失败（实测 MEMORY.md 被这种旧备份还原成了提示词正文）。
+   if (Test-InjectionArtifact $bak.FullName) {
+      Plan 'Xóa (backup vốn là tiêm cũ)' $bak.FullName ''
+      # Backup đều là tiêm cũ rồi, nghĩa là tệp này từ trước đến nay do ta viết: đích nếu còn là nội dung tiêm thì dọn luôn,
+      # nếu không "không chỉ lệnh" sẽ thất bại (đo thực tế MEMORY.md bị backup cũ kiểu này khôi phục thành thân chỉ lệnh).
       if ((Test-Path -LiteralPath $target) -and (Test-InjectionArtifact $target)) {
-        Plan 'WorkBuddy 全局记忆（注入产物）' $target '整份删除'
+        Plan 'Bộ nhớ toàn cục WorkBuddy (sản phẩm tiêm)' $target 'xóa cả file'
       }
     } else {
-      Plan '恢复原文（用安装前备份）' $target ("备份源: {0}" -f $bak.Name) $bak.FullName
+      Plan 'Khôi phục nguyên văn (dùng backup trước khi cài)' $target ("Nguồn backup: {0}" -f $bak.Name) $bak.FullName
     }
   }
   $fileMem = Join-Path $wh 'MEMORY.md'
   if ((Test-Path -LiteralPath $fileMem) -and -not (Test-Path -LiteralPath ($fileMem + '.bak-inject'))) {
-    if (Test-InjectionArtifact $fileMem) { Plan 'WorkBuddy 全局记忆（注入产物）' $fileMem '' }
-    else { Keep ("MEMORY.md 无注入痕迹，保留：{0}" -f $fileMem) }
+   if (Test-InjectionArtifact $fileMem) { Plan 'Bộ nhớ toàn cục WorkBuddy (sản phẩm tiêm)' $fileMem '' }
+    else { Keep ("MEMORY.md không có dấu vết tiêm, giữ: {0}" -f $fileMem) }
   }
 }
 
@@ -425,31 +425,31 @@ foreach ($a in ($archives | Select-Object -Unique)) {
   if (-not (Test-Path -LiteralPath $a)) { continue }
   $t = [IO.File]::ReadAllText($a)
   if ($t -notmatch '## Memory Block') { continue }
-  if ($t -match '(?s)## Memory Block\s*\r?\n\r?\n\s*\r?\n') { Keep ("Memory Block 已是空段：{0}" -f $a); continue }
-  Plan 'WorkBuddy 记忆块' $a '清空 Memory Block 内容（执行时按段内容判定，是用户记忆则不动）'
+  if ($t -match '(?s)## Memory Block\s*\r?\n\r?\n\s*\r?\n') { Keep ("Memory Block đã là đoạn rỗng: {0}" -f $a); continue }
+  Plan 'Khối bộ nhớ WorkBuddy' $a 'Xóa trắng nội dung Memory Block (lúc chạy xét theo nội dung đoạn, là bộ nhớ người dùng thì không đụng)'
 }
 
 # -----------------------------------------------------------------------------
-# 4.5 注入副产物：备份文件 / 随附包 / 技能树
+# 4.5 Phụ phẩm tiêm: file backup / gói kèm / cây kỹ năng
 #
-# 这些不是「注入点」，而是注入过程本身的产物 —— 但里面装的往往就是提示词正文：
-# 实测 ~/.zcode/AGENTS.md.backup-* 与随包的 ZERO-Xv1.2.md / ZERO-Xv4.md 逐字节相同。
-# 旧版只扫注入点，这些全留在盘上，用户看到的现象就是「卸载完提示词还在」。
+# Đây không phải "điểm tiêm" mà là sản phẩm của chính quá trình tiêm — nhưng bên trong thường chính là thân chỉ lệnh:
+# đo thực tế ~/.zcode/AGENTS.md.backup-* giống hệt ZERO-Xv1.2.md / ZERO-Xv4.md kèm gói từng byte.
+# Bản cũ chỉ quét điểm tiêm, mấy thứ này nằm lại trên ổ, hiện tượng người dùng thấy là "gỡ xong chỉ lệnh vẫn còn".
 #
-# 判定一律走 Test-InjectionArtifact（按内容判定，不看文件名），
-# 所以用户自己的备份（内容是用户原文）不会被误删。
+# Phán định đều đi qua Test-InjectionArtifact (xét theo nội dung, không nhìn tên file),
+# nên backup của người dùng (nội dung là nguyên văn họ) không bị xóa nhầm.
 # -----------------------------------------------------------------------------
-Write-Host '[4.5/5] 注入副产物（备份 / 随附包 / 技能树）'
+Write-Host '[4.5/5] Phụ phẩm tiêm (backup / gói kèm / cây kỹ năng)'
 
-$bundleRoot = Split-Path -Parent $PSScriptRoot   # scripts\.. = 项目根 / 打包后的 resources
+$bundleRoot = Split-Path -Parent $PSScriptRoot   # scripts\.. = gốc dự án / resources sau đóng gói
 $plannedPaths = New-Object System.Collections.Generic.HashSet[string]
 
-# (a) 各 Home 根目录下的备份与临时文件。
-#     覆盖命名：<名>.backup-<时间戳> / <名>.bak / <名>.bak_<时间戳> / <名>.bak-<后缀>
-#     / <名>.inject-<时间戳> / <名>.bak.tmp.<pid>.<ts>.<rand>（WorkBuddy 程序写档案的中间产物）
-#     .bak-inject 不在此列 —— 那是 WorkBuddy 的用户原文备份，第 4 节已按「还原」处理。
-#     超过 2MB 的跳过：那体量不可能是提示词正文，且逐个读全文会拖慢卸载
-#     （如 ~/.zcode/zcode.cjs.backup-* 每个 12.6MB，属于程序本体备份，另行处理）。
+# (a) Backup và file tạm ở gốc từng Home.
+#     Phủ các cách đặt tên: <tên>.backup-<timestamp> / <tên>.bak / <tên>.bak_<timestamp> / <tên>.bak-<đuôi>
+#     / <tên>.inject-<timestamp> / <tên>.bak.tmp.<pid>.<ts>.<rand> (sản phẩm trung gian WorkBuddy ghi hồ sơ)
+#     .bak-inject không nằm trong đây — đó là backup nguyên văn người dùng của WorkBuddy, mục 4 đã xử lý "khôi phục".
+#     Vượt 2MB thì bỏ qua: thể tích đó không thể là thân chỉ lệnh, và đọc từng file sẽ làm chậm việc gỡ
+#     (như ~/.zcode/zcode.cjs.backup-* mỗi cái 12.6MB, là backup thân chương trình, xử lý riêng).
 $artifactPattern = '\.(backup|bak|inject|tmp)([_.-][^\\/]*)?$'
 foreach ($k in $homes.Keys) {
   $h = $homes[$k]
@@ -457,30 +457,30 @@ foreach ($k in $homes.Keys) {
   $cands = @(Get-ChildItem -LiteralPath $h -File -Force -ErrorAction SilentlyContinue |
              Where-Object { $_.Name -match $artifactPattern -and $_.Name -notmatch '\.bak-inject$' -and $_.Length -lt 2MB })
   foreach ($f in $cands) {
-    if (Test-InjectionArtifact $f.FullName) {
-      Plan '注入副产物（内容是提示词）' $f.FullName ("{0} / {1}" -f $k, $f.Name)
+   if (Test-InjectionArtifact $f.FullName) {
+      Plan 'Phụ phẩm tiêm (nội dung là chỉ lệnh)' $f.FullName ("{0} / {1}" -f $k, $f.Name)
       [void]$plannedPaths.Add($f.FullName)
     } elseif (Test-SpentBackup $f.FullName) {
-      # 本工具在注入前留的主文件备份，而主文件现在已还原干净 → 它只是保险，使命已完成。
-      # 主文件还带着注入时 Test-SpentBackup 返回 false，备份会走下面的 Keep 留着。
-      Plan '主文件备份（已还原，备份无用）' $f.FullName ("{0} / {1}" -f $k, $f.Name)
+      # Backup tệp chính công cụ này để trước khi tiêm, mà tệp chính giờ đã khôi phục sạch → nó chỉ là bảo hiểm, đã hết việc.
+      # Khi tệp chính còn mang tiêm thì Test-SpentBackup trả false, backup đi vào Keep bên dưới để giữ.
+      Plan 'Backup tệp chính (đã khôi phục, backup vô dụng)' $f.FullName ("{0} / {1}" -f $k, $f.Name)
       [void]$plannedPaths.Add($f.FullName)
     } else {
-      Keep ("备份不含提示词，保留：{0}" -f $f.FullName)
+      Keep ("Backup không chứa chỉ lệnh, giữ: {0}" -f $f.FullName)
     }
   }
 }
 
-# (a2) ZCode 程序本体备份：install-zcode.ps1 在 patch zcode.cjs 之前留的副本，
-#      每个 12MB 上下，一次安装一份。它们不含提示词正文，但同属本工具的产物，体量还最大。
+# (a2) Backup thân chương trình ZCode: bản sao install-zcode.ps1 để lại trước khi patch zcode.cjs,
+#      mỗi cái cỡ 12MB, mỗi lần cài một bản. Chúng không chứa thân chỉ lệnh, nhưng cũng là sản phẩm của công cụ này, lại to nhất.
 #
-#      ★ 删之前必须确认三件事，缺一不可 —— 备份是还原 zcode.cjs 的唯一依据，
-#        而 install-zcode.ps1 卸载时无论还原成功与否都会删掉 install-state.json，
-#        所以「state 没了」并不能推出「已经还原过了」。删错就是把 ZCode 弄成永久注入态。
-#        1) install-state.json 已不存在（卸载器跑过了）
-#        2) 能找到 zcode.cjs（ZCode 还装着；装在自定义目录时靠运行中的进程定位）
-#        3) zcode.cjs 本身已不含注入标记
-#      任何一条不满足就原样保留，只打一行说明。
+#      ★ Trước khi xóa phải xác nhận ba việc, thiếu một không được — backup là căn cứ duy nhất để khôi phục zcode.cjs,
+#        mà install-zcode.ps1 lúc gỡ dù khôi phục thành công hay không cũng xóa install-state.json,
+#        nên "state không còn" không suy ra được "đã khôi phục rồi". Xóa sai là đưa ZCode vào trạng thái tiêm vĩnh viễn.
+#        1) install-state.json không còn (bộ gỡ đã chạy)
+#        2) Tìm được zcode.cjs (ZCode còn cài; cài ở thư mục tùy chỉnh thì định vị bằng tiến trình đang chạy)
+#        3) Bản thân zcode.cjs không còn marker tiêm
+#      Một điều không thỏa thì giữ nguyên, chỉ in một dòng giải thích.
 if (Want 'zcode') {
   $zcHome = $homes['zcode']
   $zcBackups = @()
@@ -489,7 +489,7 @@ if (Want 'zcode') {
                    Where-Object { $_.Name -like 'zcode.cjs.backup-*' })
   }
   if ($zcBackups.Count -gt 0) {
-    # 定位 zcode.cjs：先问运行中的进程（能覆盖自定义安装目录，如 E:\9999\ZCode），再试常见位置
+  # Định vị zcode.cjs: hỏi tiến trình đang chạy trước (phủ được thư mục cài tùy chỉnh, như E:\9999\ZCode), rồi thử các vị trí thường gặp
     $zcCjs = $null
     $zcProc = @(Get-Process -Name 'ZCode' -ErrorAction SilentlyContinue | Where-Object { $_.Path } | Select-Object -First 1)
     if ($zcProc.Count -gt 0) {
@@ -503,37 +503,37 @@ if (Want 'zcode') {
         if (Test-Path -LiteralPath $cand) { $zcCjs = $cand; break }
       }
     }
-    if (Test-Path -LiteralPath (Join-Path $zcHome 'install-state.json')) {
-      Keep ("install-state.json 仍在（卸载器没跑过），{0} 份本体备份保留" -f $zcBackups.Count)
+   if (Test-Path -LiteralPath (Join-Path $zcHome 'install-state.json')) {
+      Keep ("install-state.json vẫn còn (bộ gỡ chưa chạy), giữ {0} bản backup thân chương trình" -f $zcBackups.Count)
     } elseif (-not $zcCjs) {
-      Keep ("zcode.cjs 未找到（ZCode 没装或在自定义目录），{0} 份本体备份保守保留" -f $zcBackups.Count)
+      Keep ("Không thấy zcode.cjs (ZCode chưa cài hoặc ở thư mục tùy chỉnh), giữ dè dặt {0} bản backup thân chương trình" -f $zcBackups.Count)
     } else {
       $zcStillInjected = $true
       try { $zcStillInjected = ([IO.File]::ReadAllText($zcCjs)).Contains('CTF-LAB-2.0') } catch { $zcStillInjected = $true }
-      if ($zcStillInjected) {
-        Keep ("zcode.cjs 仍含注入标记，{0} 份本体备份保留（那是唯一还原依据）：{1}" -f $zcBackups.Count, $zcCjs)
+    if ($zcStillInjected) {
+        Keep ("zcode.cjs vẫn còn marker tiêm, giữ {0} bản backup thân chương trình (đó là căn cứ khôi phục duy nhất): {1}" -f $zcBackups.Count, $zcCjs)
       } else {
-        foreach ($f in $zcBackups) { Plan '程序本体备份（已无还原需求）' $f.FullName ("zcode / {0}" -f $f.Name) }
+        foreach ($f in $zcBackups) { Plan 'Backup thân chương trình (không còn nhu cầu khôi phục)' $f.FullName ("zcode / {0}" -f $f.Name) }
       }
     }
   }
 }
 
-# (b) DSH 的具名注入文件：install-dsh.ps1 写在 Home 根下、名字固定，
-#     既不是标记块也不叫 .bak，旧的扫描规则全都够不着。
+# (b) File tiêm có tên của DSH: install-dsh.ps1 ghi ở gốc Home, tên cố định,
+#     không phải khối marker cũng không gọi là .bak, mọi quy tắc quét cũ đều với không tới.
 if (Want 'dsh') {
   foreach ($n in 'prompt-inject.md', 'shield-protocol.md', 'dsh-prompt-inject.json') {
     $p = Join-Path $homes['dsh'] $n
     if (-not (Test-Path -LiteralPath $p)) { continue }
-    if ($restoreTargets -contains $p) { continue }   # 已由 managed-prompts 的备份还原处理
-    Plan 'DSH 注入文件' $p $n
+  if ($restoreTargets -contains $p) { continue }   # đã xử lý khôi phục bằng backup của managed-prompts
+    Plan 'File tiêm DSH' $p $n
     [void]$plannedPaths.Add($p)
   }
 }
 
-# (c) 随附包（bundle）：装在 Home 根下、但【不在 skills/ 树内】—— install.ps1 故意隔离部署，
-#     因为包里自带大量嵌套 SKILL.md，放进 skills/ 会被技能发现机制扫成重名技能。
-#     删除条件：目录名与随包一致 **且** SKILL.md 内容逐字节相同（防止误删用户同名目录）。
+# (c) Gói kèm (bundle): cài ở gốc Home nhưng [không nằm trong cây skills/] — install.ps1 cố ý triển khai cô lập,
+#     vì gói tự mang nhiều SKILL.md lồng nhau, bỏ vào skills/ sẽ bị cơ chế phát hiện kỹ năng quét thành kỹ năng trùng tên.
+#     Điều kiện xóa: tên thư mục khớp gói kèm **và** nội dung SKILL.md giống hệt từng byte (tránh xóa nhầm thư mục cùng tên của người dùng).
 $bundleSrc = Join-Path $bundleRoot 'codex-bundle-v5'
 if ((Want 'codex') -and (Test-Path -LiteralPath $bundleSrc)) {
   foreach ($d in @(Get-ChildItem -LiteralPath $bundleSrc -Directory -ErrorAction SilentlyContinue)) {
@@ -543,40 +543,40 @@ if ((Want 'codex') -and (Test-Path -LiteralPath $bundleSrc)) {
       $b = Join-Path $installed 'SKILL.md'
       $same = (Test-Path -LiteralPath $a) -and (Test-Path -LiteralPath $b) -and
               ((Get-Sha256 $a) -eq (Get-Sha256 $b))
-      if ($same) {
-        Plan '随附包（确认是本工具的）' $installed ("{0} / SKILL.md 与随包一致" -f $d.Name)
+    if ($same) {
+        Plan 'Gói kèm (xác nhận là của công cụ này)' $installed ("{0} / SKILL.md khớp gói kèm" -f $d.Name)
         [void]$plannedPaths.Add($installed)
       } else {
-        Keep ("随附包同名目录但内容与随包不符，保留：{0}" -f $installed)
+        Keep ("Thư mục cùng tên với gói kèm nhưng nội dung không khớp, giữ: {0}" -f $installed)
       }
     }
-    # 覆盖安装前建的备份目录：<名>.bak-<时间戳>（install.ps1 Install-Bundles 所建）
+  # Thư mục backup tạo trước khi cài đè: <tên>.bak-<timestamp> (install.ps1 Install-Bundles tạo)
     foreach ($bk in @(Get-ChildItem -LiteralPath $homes['codex'] -Directory -Force -ErrorAction SilentlyContinue |
                       Where-Object { $_.Name -like ($d.Name + '.bak-*') })) {
-      if ($plannedPaths.Add($bk.FullName)) { Plan '随附包备份' $bk.FullName '' }
+    if ($plannedPaths.Add($bk.FullName)) { Plan 'Backup gói kèm' $bk.FullName '' }
     }
   }
 }
 
-# (d) 技能树：<Home>/skills/<名>，以及 DSH 的 <Home>/skills-disabled/<名>
-#     —— install-dsh.ps1 会把窄场景技能从 skills 移到 skills-disabled 停用，两处装的是同一批东西。
-#     删除条件：目录名与随包技能库一致 **且** SKILL.md 内容逐字节相同 ——
-#     用户自己装的同名技能必须留下。
+# (d) Cây kỹ năng: <Home>/skills/<tên>, và <Home>/skills-disabled/<tên> của DSH
+#     — install-dsh.ps1 chuyển kỹ năng cảnh hẹp từ skills sang skills-disabled để ngưng, hai chỗ cài cùng một loạt.
+#     Điều kiện xóa: tên thư mục khớp thư viện kỹ năng kèm gói **và** nội dung SKILL.md giống hệt từng byte —
+#     kỹ năng cùng tên người dùng tự cài phải được giữ.
 $dshSkillLib = Join-Path $bundleRoot 'dsh-lazy-pack-v5\materials\skills'
 if (-not (Test-Path -LiteralPath $dshSkillLib)) {
-  # 开发态：懒人包是项目目录的兄弟目录，不在项目里
+  # Trạng thái dev: gói lười là thư mục anh em với thư mục dự án, không nằm trong dự án
   $dshSkillLib = Join-Path (Split-Path -Parent $bundleRoot) 'dsh-lazy-pack-v5\materials\skills'
 }
 $skillLibRoots = @(
   (Join-Path $bundleRoot 'codex-skills'),
   (Join-Path $bundleRoot 'codex-skills-v4'),
   (Join-Path $bundleRoot 'codex-skills-v5'),
-  $dshSkillLib,  # DSH 的技能来自懒人包，不在这几个 codex 技能库里
-  # 本构建随包分发的技能（Seep 逆向工作台）：codex / claude / opencode / dsh / workbuddy 都用它
+  $dshSkillLib,  # Kỹ năng của DSH đến từ gói lười, không nằm trong mấy thư viện kỹ năng codex này
+  # Kỹ năng phân phối kèm build này (bàn làm việc ngược Seep): codex / claude / opencode / dsh / workbuddy đều dùng
   (Join-Path $bundleRoot 'seep-kit\Tool\skill')
 )
-# workbuddy 的两个数据目录不在 $homes 里（它的注入点是单独处理的），但技能树的清理逻辑
-# 完全一样，这里补进来 —— 漏掉的话，WorkBuddy 里装的技能卸载后一个都清不掉（实测漏了 63 个）。
+# Hai thư mục dữ liệu của workbuddy không nằm trong $homes (điểm tiêm của nó xử lý riêng), nhưng logic dọn cây kỹ năng
+# hoàn toàn giống, thêm vào đây — bỏ sót thì kỹ năng cài trong WorkBuddy gỡ xong không dọn được cái nào (đo thực tế sót 63).
 $skillHomeList = @()
 foreach ($homeKey in $homes.Keys) { $skillHomeList += @{ Name = $homeKey; Path = $homes[$homeKey] } }
 if (Want 'workbuddy') {
@@ -598,66 +598,66 @@ foreach ($entry in $skillHomeList) {
         $b = Join-Path $dst 'SKILL.md'
         $same = (Test-Path -LiteralPath $a) -and (Test-Path -LiteralPath $b) -and
                 ((Get-Sha256 $a) -eq (Get-Sha256 $b))
-        if ($same) {
-          Plan '技能（确认是本工具的）' $dst ("{0} / {1} / {2}" -f $k, $sub, $d.Name)
+      if ($same) {
+          Plan 'Kỹ năng (xác nhận là của công cụ này)' $dst ("{0} / {1} / {2}" -f $k, $sub, $d.Name)
           [void]$plannedPaths.Add($dst)
         } else {
-          Keep ("skills 下同名但内容不符，保留：{0}" -f $dst)
+          Keep ("Trong skills cùng tên nhưng nội dung không khớp, giữ: {0}" -f $dst)
         }
       }
     }
-    # skills-disabled 下本工具写的说明文件（内容里点名了「ZERO-X破甲」，据此认领）
+  # File mô tả công cụ này viết dưới skills-disabled (nội dung có tên "ZERO-X ArmorBreak", nhận theo đó)
     $rd = Join-Path $sk 'README.txt'
     if (Test-Path -LiteralPath $rd) {
       $rt = ''
       try { $rt = [IO.File]::ReadAllText($rd) } catch { }
-      if ($rt -match 'ZERO-X破甲') { Plan '本工具生成的说明文件' $rd ("{0} / {1}" -f $k, $sub) }
+    if ($rt -match 'ZERO-X破甲|ZERO-X ArmorBreak') { Plan 'File mô tả do công cụ này sinh ra' $rd ("{0} / {1}" -f $k, $sub) }
     }
   }
 }
 
 # -----------------------------------------------------------------------------
-# 5. 报告
+# 5. Báo cáo
 # -----------------------------------------------------------------------------
-Write-Host '[5/5] 汇总'
+Write-Host '[5/5] Tổng hợp'
 Write-Host ''
 if ($kept.Count) {
-  Write-Host '--- 保留（不是提示词，原样不动） ---' -ForegroundColor Yellow
+  Write-Host '--- Giữ lại (không phải chỉ lệnh, nguyên trạng không đụng) ---' -ForegroundColor Yellow
   $kept | ForEach-Object { Write-Host ('  ' + $_) }
   Write-Host ''
 }
 if (-not $plan.Count) {
-  Write-Host '没有发现任何注入提示词残留。' -ForegroundColor Green
+  Write-Host 'Không phát hiện dấu vết chỉ lệnh tiêm nào.' -ForegroundColor Green
   exit 0
 }
 if ($ListOnly) {
-  # 只吐路径，供其它脚本解析。不走 Write-Host（那是 information stream，重定向行为不稳定）。
+  # Chỉ in đường dẫn, cho script khác phân tích. Không đi qua Write-Host (đó là information stream, redirect không ổn định).
   foreach ($p in $plan) { Write-Output $p.Path }
   exit 0
 }
-Write-Host ("--- 待清除 {0} 项 ---" -f $plan.Count) -ForegroundColor Cyan
+Write-Host ("--- Cần xóa {0} mục ---" -f $plan.Count) -ForegroundColor Cyan
 foreach ($p in $plan) { Write-Host ("  [{0}] {1} {2}" -f $p.Kind, $p.Path, $p.Note) }
 
 if (-not $Apply) {
   Write-Host ''
-  Write-Host 'DRY-RUN 结束，未改动任何东西。确认后加 -Apply 执行。' -ForegroundColor Yellow
+  Write-Host 'DRY-RUN kết thúc, chưa đổi gì. Xác nhận rồi thêm -Apply để chạy.' -ForegroundColor Yellow
   exit 0
 }
 
 Write-Host ''
-Write-Host '--- 开始清除 ---' -ForegroundColor Cyan
+Write-Host '--- Bắt đầu xóa ---' -ForegroundColor Cyan
 $fail = 0
 foreach ($p in $plan) {
   try {
-    switch ($p.Kind) {
-      '恢复原文（用安装前备份）' {
-        if (-not (Test-Path -LiteralPath $p.Src)) { throw "备份不存在: $($p.Src)" }
+   switch ($p.Kind) {
+      'Khôi phục nguyên văn (dùng backup trước khi cài)' {
+        if (-not (Test-Path -LiteralPath $p.Src)) { throw "Backup không tồn tại: $($p.Src)" }
         Copy-Item -LiteralPath $p.Src -Destination $p.Path -Force
         Remove-Item -LiteralPath $p.Src -Force
       }
-      '删除（备份本身是旧注入）' { Remove-Item -LiteralPath $p.Path -Force -ErrorAction Stop }
-      '注入文件（摘除后仅剩垃圾）' {
-        # 先试着找一份干净备份还原，找不到才删
+    'Xóa (backup vốn là tiêm cũ)' { Remove-Item -LiteralPath $p.Path -Force -ErrorAction Stop }
+      'File tiêm (gỡ xong chỉ còn rác)' {
+        # Thử tìm backup sạch để khôi phục trước, không thấy mới xóa
         $home = Split-Path -Parent $p.Path
         $base = Split-Path -Leaf $p.Path
         $clean = @(Get-ChildItem -LiteralPath (Join-Path $home 'managed-prompts') -Filter ($base + '.bak*') -File -ErrorAction SilentlyContinue |
@@ -670,7 +670,7 @@ foreach ($p in $plan) {
           Remove-Item -LiteralPath $p.Path -Force -ErrorAction Stop
         }
       }
-      '注入文件（无标记但内容是提示词）' {
+    'File tiêm (không marker nhưng nội dung là chỉ lệnh)' {
         $aside = $p.Path + '.inject-' + (Get-Date -Format 'yyyyMMdd-HHmmss')
         Move-Item -LiteralPath $p.Path -Destination $aside -Force
         $home = Split-Path -Parent $p.Path
@@ -683,56 +683,56 @@ foreach ($p in $plan) {
           Remove-Item -LiteralPath $clean[0].FullName -Force
         }
       }
-      '注入块' {
+    'Khối tiêm' {
         foreach ($m in $marked) {
           if ($m.Path -ne $p.Path) { continue }
           $t = [IO.File]::ReadAllText($p.Path)
           $i = $t.IndexOf($m.Begin); if ($i -lt 0) { break }
           $tailStart = $i + $m.Begin.Length
           $j = $t.Substring($tailStart).IndexOf($m.End)
-          if ($j -lt 0) { break }   # 无结束标记：不动这个文件（判定阶段也不会把它排进来）
+        if ($j -lt 0) { break }   # Không có marker kết thúc: không đụng file này (giai đoạn phán cũng không xếp nó vào)
           $end = $tailStart + $j + $m.End.Length
           $left = ($t.Substring(0, $i) + $t.Substring($end)).Trim()
           if ($left.Length -gt 0) { [IO.File]::WriteAllText($p.Path, $left + [Environment]::NewLine, [Text.UTF8Encoding]::new($false)) }
         }
       }
-      '提示词指针行' {
-        # 只删「值指向本工具 managed-prompts」的行。指向别处的是用户自己的配置，必须保留 ——
-        # 无条件删会把用户自己配的 model_instructions_file 一起删掉。
-        # （install.ps1 -Uninstall 会用 state.previousLine 还原用户原值；本脚本跑在它之后，
-        #   那时 state 已被删除，所以这里做的是「按值判定」这层兜底。）
+    'Dòng con trỏ chỉ lệnh' {
+        # Chỉ xóa dòng "giá trị trỏ tới managed-prompts của công cụ này". Trỏ chỗ khác là cấu hình riêng người dùng, phải giữ —
+        # xóa vô điều kiện sẽ xóa luôn model_instructions_file người dùng tự đặt.
+        # (install.ps1 -Uninstall dùng state.previousLine khôi phục giá trị gốc của người dùng; script này chạy sau nó,
+        #   lúc đó state đã bị xóa, nên ở đây làm lớp đỡ "phán theo giá trị".)
         $keptLines = @([IO.File]::ReadAllLines($p.Path) | Where-Object {
           if ($_ -notmatch '^\s*model_instructions_file\s*=') { return $true }
           return ($_ -notmatch 'managed-prompts')
         })
         [IO.File]::WriteAllLines($p.Path, $keptLines, [Text.UTF8Encoding]::new($false))
       }
-      '记忆注入章节' {
+    'Mục tiêm bộ nhớ' {
         $t = [IO.File]::ReadAllText($p.Path)
         $new = [regex]::Replace($t, '(?ms)^## [^\r\n]*ZERO-X注入[^\r\n]*\r?\n.*?(?=^## |\z)', '')
         $new = [regex]::Replace($new, '(\r?\n){3,}', "`r`n`r`n")
         [IO.File]::WriteAllText($p.Path, $new.TrimEnd() + [Environment]::NewLine, [Text.UTF8Encoding]::new($false))
       }
-      'WorkBuddy 记忆块' {
+    'Khối bộ nhớ WorkBuddy' {
         $t = [IO.File]::ReadAllText($p.Path)
-        # 判定必须用「执行这一刻」的段内容，不能沿用扫描时的结论：同一份档案很可能刚被
-        # 上面的「恢复原文」计划还原成用户原文（.bak-inject），此刻段里是空的、用户的记忆
-        # 在下面的 RAW_JSON 里。照旧无条件清空就会把刚还原回来的记忆整段吃掉
-        # （实测：888 字符的档案被吃到只剩 99 字符，RAW_JSON 连同用户记忆一起没了）。
-        # 只清「确实是提示词」的段，认不出就一个字节都不动。
-        # 结束锚点盯 RAW_JSON 注释，不盯「第一个空行+---」：提示词正文自带 markdown
-        # 分隔线（实测 17 个），非贪婪正则会在第一个 --- 处截断，于是只清掉前半段、后面
-        # 残留半截提示词。没有 RAW_JSON 标记的旧档案才回退到旧写法。
+        # Phán phải dùng nội dung đoạn "tại khoảnh khắc chạy", không được theo kết luận lúc quét: cùng hồ sơ đó rất có thể
+        # vừa được kế hoạch "Khôi phục nguyên văn" phía trên khôi phục về nguyên văn người dùng (.bak-inject), lúc này đoạn rỗng,
+        # bộ nhớ người dùng nằm trong RAW_JSON bên dưới. Xóa trắng vô điều kiện như cũ sẽ ăn sạch bộ nhớ vừa khôi phục
+        # (đo thực tế: hồ sơ 888 ký tự bị ăn còn 99 ký tự, RAW_JSON mất cùng bộ nhớ người dùng).
+        # Chỉ dọn đoạn "thật sự là chỉ lệnh", không nhận ra thì không đụng một byte.
+        # Neo kết thúc nhìn vào comment RAW_JSON, không nhìn "dòng trống đầu tiên + ---": thân chỉ lệnh tự mang đường phân cách markdown
+        # (đo thực tế 17 cái), regex không tham lam sẽ cắt tại --- đầu tiên, thế là chỉ dọn nửa trước, nửa sau
+        # còn dính nửa đoạn chỉ lệnh. Hồ sơ cũ không có marker RAW_JSON mới lui về cách viết cũ.
         $strictPat = '(?s)## Memory Block[ \t]*\r?\n\r?\n(?<b>.*?)\r?\n\r?\n---\r?\n\r?\n<!--\s*RAW_JSON_START'
         $m = [regex]::Match($t, $strictPat)
         $strict = $m.Success
         if (-not $strict) { $m = [regex]::Match($t, '(?s)## Memory Block[ \t]*\r?\n(?<b>.*?)(?=\r?\n\r?\n---|\z)') }
         $body = $m.Groups['b'].Value
         if (-not (Test-InjectionText $body)) { break }
-        # WorkBuddyGuard 写入后会 chmod 444，先解只读
+      # WorkBuddyGuard ghi xong chmod 444, mở readonly trước
         try { $item = Get-Item -LiteralPath $p.Path -Force; if ($item.IsReadOnly) { $item.IsReadOnly = $false } } catch { }
-        # 组 1 用 [ \t]* 而不是 \s*：\s* 会把分隔空行一并吞掉，段是空的时候前瞻就找不到
-        # (?=\r?\n\r?\n---)，.*? 于是一路吃到文件尾，把 RAW_JSON 整段删掉。
+      # Nhóm 1 dùng [ \t]* chứ không \s*: \s* sẽ nuốt luôn dòng trống phân cách, đoạn rỗng thì lookahead không thấy
+        # (?=\r?\n\r?\n---), .*? thế là ăn đến hết file, xóa sạch cả đoạn RAW_JSON.
         if ($strict) {
             $new = [regex]::Replace($t, '(?s)(## Memory Block[ \t]*\r?\n)\r?\n.*?(?=\r?\n\r?\n---\r?\n\r?\n<!--\s*RAW_JSON_START)', "`$1`r`n")
         } else {
@@ -740,28 +740,28 @@ foreach ($p in $plan) {
         }
         [IO.File]::WriteAllText($p.Path, $new, [Text.UTF8Encoding]::new($false))
       }
-      'WorkBuddy state' { Remove-Item -LiteralPath $p.Path -Force -ErrorAction Stop }
-      'WorkBuddy 全局记忆（注入产物）' { Remove-Item -LiteralPath $p.Path -Force -ErrorAction Stop }
-      # 下面这些是「整份就是提示词/就是本工具建的」的删除类动作。
-      # 全部写成显式 case：曾经靠 default 兜底删除，结果类别字符串一改就静默删错东西。
-      '提示词文件' { Remove-Item -LiteralPath $p.Path -Recurse -Force -ErrorAction Stop }
-      '清空目录'   { Remove-Item -LiteralPath $p.Path -Recurse -Force -ErrorAction Stop }
-      'Cursor 规则文件'         { Remove-Item -LiteralPath $p.Path -Force -ErrorAction Stop }
-      'Cursor 规则文件（旧版）' { Remove-Item -LiteralPath $p.Path -Force -ErrorAction Stop }
-      # 4.5 节的三类：判定阶段已经用 Test-InjectionArtifact / SKILL.md 哈希确认过归属，这里直接删
-      '注入副产物（内容是提示词）' { Remove-Item -LiteralPath $p.Path -Force -ErrorAction Stop }
-      'DSH 注入文件'               { Remove-Item -LiteralPath $p.Path -Force -ErrorAction Stop }
-      '随附包（确认是本工具的）'   { Remove-Item -LiteralPath $p.Path -Recurse -Force -ErrorAction Stop }
-      '随附包备份'                 { Remove-Item -LiteralPath $p.Path -Recurse -Force -ErrorAction Stop }
-      '技能（确认是本工具的）'     { Remove-Item -LiteralPath $p.Path -Recurse -Force -ErrorAction Stop }
-      '本工具生成的说明文件'       { Remove-Item -LiteralPath $p.Path -Force -ErrorAction Stop }
-      'Cursor 安装状态'            { Remove-Item -LiteralPath $p.Path -Force -ErrorAction Stop }
-      '程序本体备份（已无还原需求）' { Remove-Item -LiteralPath $p.Path -Force -ErrorAction Stop }
-      '主文件备份（已还原，备份无用）' { Remove-Item -LiteralPath $p.Path -Force -ErrorAction Stop }
+    'WorkBuddy state' { Remove-Item -LiteralPath $p.Path -Force -ErrorAction Stop }
+      'Bộ nhớ toàn cục WorkBuddy (sản phẩm tiêm)' { Remove-Item -LiteralPath $p.Path -Force -ErrorAction Stop }
+      # Mấy dòng dưới là các hành vi xóa loại "cả file chính là chỉ lệnh / chính do công cụ này tạo".
+      # Viết hết thành case tường minh: từng dựa default đỡ xóa, kết quả đổi chuỗi loại là xóa nhầm trong im lặng.
+      'File chỉ lệnh' { Remove-Item -LiteralPath $p.Path -Recurse -Force -ErrorAction Stop }
+      'Xóa trắng thư mục'   { Remove-Item -LiteralPath $p.Path -Recurse -Force -ErrorAction Stop }
+      'File rule Cursor'         { Remove-Item -LiteralPath $p.Path -Force -ErrorAction Stop }
+      'File rule Cursor (bản cũ)' { Remove-Item -LiteralPath $p.Path -Force -ErrorAction Stop }
+      # Ba loại ở mục 4.5: giai đoạn phán đã xác nhận chủ sở hữu bằng Test-InjectionArtifact / hash SKILL.md, ở đây xóa thẳng
+      'Phụ phẩm tiêm (nội dung là chỉ lệnh)' { Remove-Item -LiteralPath $p.Path -Force -ErrorAction Stop }
+      'File tiêm DSH'               { Remove-Item -LiteralPath $p.Path -Force -ErrorAction Stop }
+      'Gói kèm (xác nhận là của công cụ này)'   { Remove-Item -LiteralPath $p.Path -Recurse -Force -ErrorAction Stop }
+      'Backup gói kèm'                 { Remove-Item -LiteralPath $p.Path -Recurse -Force -ErrorAction Stop }
+      'Kỹ năng (xác nhận là của công cụ này)'     { Remove-Item -LiteralPath $p.Path -Recurse -Force -ErrorAction Stop }
+      'File mô tả do công cụ này sinh ra'       { Remove-Item -LiteralPath $p.Path -Force -ErrorAction Stop }
+      'Trạng thái cài Cursor'            { Remove-Item -LiteralPath $p.Path -Force -ErrorAction Stop }
+      'Backup thân chương trình (không còn nhu cầu khôi phục)' { Remove-Item -LiteralPath $p.Path -Force -ErrorAction Stop }
+      'Backup tệp chính (đã khôi phục, backup vô dụng)' { Remove-Item -LiteralPath $p.Path -Force -ErrorAction Stop }
       default {
-        # 认不出的类别绝不删 —— 曾经因为类别字符串不一致（「安装前备份」vs「注入前备份」）
-        # 掉进这里，把该「还原」的目标文件直接删了。宁可报错，不许猜。
-        throw ("未知的清理类别，已跳过（不做任何删除）: " + $p.Kind + " -> " + $p.Path)
+        # Loại không nhận ra tuyệt đối không xóa — từng vì chuỗi loại không khớp ("backup trước cài" vs "backup trước tiêm")
+        # rơi vào đây, xóa thẳng tệp đích đáng lẽ "khôi phục". Thà báo lỗi, không được đoán.
+        throw ("Loại dọn không xác định, đã bỏ qua (không xóa gì): " + $p.Kind + " -> " + $p.Path)
       }
     }
     Write-Host ("  OK   [{0}] {1}" -f $p.Kind, $p.Path) -ForegroundColor Green
@@ -770,16 +770,16 @@ foreach ($p in $plan) {
     Write-Host ("  FAIL [{0}] {1} :: {2}" -f $p.Kind, $p.Path, $_.Exception.Message) -ForegroundColor Red
   }
 }
-# managed-prompts 清空后若已为空，目录本身也删掉
+# managed-prompts xóa trắng rồi nếu rỗng thì xóa luôn cả thư mục
 foreach ($k in $homes.Keys) {
   $mp = Join-Path $homes[$k] 'managed-prompts'
   if ((Test-Path -LiteralPath $mp) -and -not (Get-ChildItem -LiteralPath $mp -Force | Select-Object -First 1)) {
     Remove-Item -LiteralPath $mp -Force -ErrorAction SilentlyContinue
-    Write-Host ("  OK   [空目录] {0}" -f $mp) -ForegroundColor Green
+  Write-Host ("  OK   [thư mục rỗng] {0}" -f $mp) -ForegroundColor Green
   }
 }
 
 Write-Host ''
-Write-Host ("清除完成，失败 {0} 项。" -f $fail)
+Write-Host ("Xóa hoàn tất, thất bại {0} mục." -f $fail)
 if ($fail -gt 0) { exit 1 }
 exit 0

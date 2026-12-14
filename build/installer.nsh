@@ -1,5 +1,5 @@
 # =============================================================================
-#  ZERO-X破甲 - custom NSIS hooks
+#  ZERO-X ArmorBreak - custom NSIS hooks
 #
 #  electron-builder auto-detects this file as build/installer.nsh and injects it
 #  into the generated .nsi for BOTH the installer and the uninstaller pass.
@@ -26,7 +26,7 @@
 #    garbage paths on a non-Chinese machine. Every Chinese name is therefore
 #    referenced through electron-builder's own defines, which are emitted into
 #    the generated (UTF-8) script where the encoding is already correct:
-#      ${PRODUCT_FILENAME}  = "ZERO-X破甲"        (or "... Pro")
+#      ${PRODUCT_FILENAME}  = "ZERO-X ArmorBreak"  (or "... Pro")
 #      ${APP_FILENAME}      = "zerox-free"      (or "zerox-pro")
 #      ${APP_PACKAGE_NAME}  = package.json "name"
 #      ${APP_ID}            = "com.zerox.desktop"[".pro"]
@@ -54,8 +54,8 @@ Var /GLOBAL zxRmdirPath
 # -----------------------------------------------------------------------------
 #  Kill the tray process before the uninstall section touches $INSTDIR.
 #  taskkill matches the exact image name, so "${APP_EXECUTABLE_FILENAME}"
-#  ("ZERO-X破甲.exe") does NOT match the running uninstaller
-#  ("Uninstall ZERO-X破甲.exe") - we never kill ourselves here. Do not add a
+#  ("ZERO-X ArmorBreak.exe") does NOT match the running uninstaller
+#  ("Uninstall ZERO-X ArmorBreak.exe") - we never kill ourselves here. Do not add a
 #  taskkill for the uninstaller image name: the running uninstaller is a copy
 #  of itself under exactly that name and would terminate this uninstall.
 # -----------------------------------------------------------------------------

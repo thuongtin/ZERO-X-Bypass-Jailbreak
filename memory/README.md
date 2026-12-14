@@ -1,10 +1,10 @@
-# memory —— 自己的提示词 / 记忆
+# memory — chỉ lệnh / bộ nhớ của bạn
 
-把要注入的提示词正文粘进本目录下的 `.md` 文件即可（默认文件：`指令集.md`）。
+Dán phần thân chỉ lệnh muốn tiêm vào tệp `.md` trong thư mục này (tệp mặc định: `lenh-tap.md`).
 
-规则：
+Quy tắc:
 
-- 本目录下除 `README.md` 外，第一个非空的 `.md` 文件就是安装时使用的提示词来源。
-- 文件留空 => 各目标页的「安装」按钮会直接报错并提示先填内容，不会写入半成品。
-- 本目录随打包一起进安装包（`resources/memory/`），打包后再改文件不会生效。
-- 卸载走 `install*.ps1 -Uninstall`，本目录里的文件不会被改动。
+- Trong thư mục này, ngoài `README.md`, tệp `.md` không rỗng đầu tiên chính là nguồn chỉ lệnh dùng khi cài đặt.
+- Để tệp rỗng => nút «Cài đặt» ở từng trang mục tiêu sẽ báo lỗi ngay và nhắc bạn điền nội dung trước, không ghi nửa vời.
+- Thư mục này đi kèm theo gói khi đóng gói (`resources/memory/`); sửa tệp sau khi đóng gói sẽ không có hiệu lực.
+- Gỡ cài đặt dùng `install*.sh -Uninstall` (macOS) hoặc `install*.ps1 -Uninstall` (Windows); các tệp trong thư mục này không bị thay đổi.

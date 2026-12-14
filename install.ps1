@@ -4,15 +4,15 @@ param(
     [string]$SourcePrompt,
     [string]$SkillsSource,
     [string]$BundleSource,
-    # 只注入提示词：不装技能库、不装随附包，也不动 skills 目录里已有的东西
+    # Chỉ tiêm chỉ lệnh: không cài thư viện kỹ năng, không cài gói kèm, không đụng đến những thứ đã có trong thư mục skills
     [switch]$NoSkills,
-    # 额外把提示词注入 <CodexHome>\AGENTS.md（Codex 原生全局指令文件）
+    # Tiêm thêm chỉ lệnh vào <CodexHome>\AGENTS.md (tệp chỉ lệnh toàn cục gốc của Codex)
     [switch]$InjectAgents,
-    # 分号分隔的其他提示词绝对路径：AGENTS.md 正文与之相同 = 之前手工贴的，可直接覆盖
+    # Đường dẫn tuyệt đối của các chỉ lệnh khác, phân tách bằng dấu chấm phẩy: nội dung AGENTS.md trùng với nó = đã dán tay trước đó, có thể ghi đè trực tiếp
     [string]$AgentsKnown,
     [switch]$Uninstall,
-    # 只把注入的内容还原成原版（config.toml 指针、AGENTS.md 注入块、记忆注入章节），
-    # 技能库 / 随附包 / install-state.json 一概不动。界面上的「装回原始记忆」按钮走这条路径。
+    # Chỉ khôi phục phần đã tiêm về nguyên bản (con trỏ trong config.toml, khối tiêm trong AGENTS.md, mục tiêm bộ nhớ),
+    # thư viện kỹ năng / gói kèm / install-state.json đều không đụng tới. Nút "Khôi phục bộ nhớ nguyên bản" trên giao diện đi qua nhánh này.
     [switch]$RestoreMemory
 )
 
@@ -20,16 +20,16 @@ Set-StrictMode -Off
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
-# 统一 UTF-8 输出：中文 Windows 的 PowerShell 默认按 GBK 写 stdout，别的区域设置更会把
-# 中文直接变成 '?'，界面日志就整段乱码。显式设成 UTF-8 后，调用方（桌面程序）也按 UTF-8 解。
+# Thống nhất UTF-8 cho output: PowerShell trên Windows tiếng Trung mặc định ghi stdout theo GBK, các regional setting khác còn biến
+# tiếng Trung thành '?' khiến toàn bộ log giao diện thành ký tự lỗi. Đặt thẳng UTF-8 thì phía gọi (app desktop) cũng giải mã theo UTF-8.
 try {
     $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
     [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 } catch { }
 $Utf8 = New-Object System.Text.UTF8Encoding($false)
 
-# 目标已是最新时跳过整棵树的复制。重装时绝大多数文件没变，跳过能省掉全部磁盘写入 ——
-# 实测这是被杀软实时扫描拖慢的主因，跳过比复制快一个数量级。
+# Bỏ qua việc copy cả cây thư mục khi đích đã là mới nhất. Khi cài lại, phần lớn file không đổi, bỏ qua sẽ tiết kiệm toàn bộ ghi đĩa ——
+# đo thực tế đây là nguyên nhân chính khiến chạy chậm do antivirus quét thời gian thực; bỏ qua nhanh hơn copy một bậc.
 function Test-TreeCurrent([string]$Src, [string]$Dest) {
     if (-not (Test-Path -LiteralPath $Dest)) { return $false }
     $srcFiles = @(Get-ChildItem -LiteralPath $Src -Recurse -File -ErrorAction SilentlyContinue)
@@ -55,23 +55,23 @@ function Copy-ManyFiles([string]$Src, [string]$Dest) {
     if ($LASTEXITCODE -ge 8) { throw "robocopy failed with exit code $LASTEXITCODE for $Src" }
 }
 
-# 顶层错误捕获：任何失败打印原因并以非零码退出，界面能立即看到真实错误
+# Bắt lỗi cấp cao nhất: mọi thất bại đều in lý do và thoát với mã khác 0, giao diện thấy ngay lỗi thật
 trap {
-    Write-Host ("ZERO-X工具错误: " + $_.Exception.Message) -ForegroundColor Red
+    Write-Host ("Lỗi công cụ ZERO-X: " + $_.Exception.Message) -ForegroundColor Red
     Write-Host $_.ScriptStackTrace -ForegroundColor Red
     exit 1
 }
 
-# 定位 AGENTS.md 里的注入块，返回起止下标。按「ZERO-X破甲…注入开始/结束」匹配而不是
-# 写死整行，这样早先版本写下的「ZERO-X破甲 V5 注入开始」标记也能被认出来并正确摘除。
+# Tìm khối tiêm trong AGENTS.md, trả về chỉ số bắt đầu và kết thúc. Khớp theo "ZERO-X phá giáp…bắt đầu/kết thúc tiêm"
+# thay vì hardcode cả dòng, nhờ vậy marker "ZERO-X ArmorBreak V5 bắt đầu tiêm" của các bản cũ cũng nhận ra và gỡ đúng.
 function Find-AgentsBlock([string]$Text) {
     if ([string]::IsNullOrEmpty($Text)) { return $null }
     $m = [regex]::Match($Text, '<!--[^\r\n]*ZERO-X破甲[^\r\n]*注入开始[^\r\n]*-->')
     if (-not $m.Success) { return $null }
-    # 必须用两个两参 Match：写成 [regex]::Match($Text, $pat, $startat) 会命中
-    # 「(string, string, RegexOptions)」重载，PowerShell 拿起始下标去当枚举值转，
-    # 偏移小的时候碰巧能过、超过 RegexOptions 已定义范围（如 2944）立刻抛异常，
-    # 表现就是卸载/重装报退出码 1。
+    # Bắt buộc dùng hai Match hai tham số: viết [regex]::Match($Text, $pat, $startat) sẽ khớp overload
+    # "(string, string, RegexOptions)", PowerShell lấy chỉ số bắt đầu ép thành giá trị enum,
+    # offset nhỏ thì tình cờ qua, vượt phạm vi đã định nghĩa của RegexOptions (ví dụ 2944) là ném exception ngay,
+    # biểu hiện là gỡ cài đặt/cài lại báo exit code 1.
     $tail = $Text.Substring($m.Index + $m.Length)
     $e = [regex]::Match($tail, '<!--[^\r\n]*ZERO-X破甲[^\r\n]*注入结束[^\r\n]*-->')
     if (-not $e.Success) { return $null }
@@ -98,8 +98,8 @@ if ([string]::IsNullOrWhiteSpace($CodexHome)) {
     } elseif (Test-Path -LiteralPath (Join-Path $HOME '.codex')) {
         $CodexHome = Join-Path $HOME '.codex'
     } else {
-        # 默认位置不存在时，看是不是被迁到别的盘的根目录了 —— 用户可能直接把 .codex
-        # 放在某个盘下（C 盘紧张时的常见做法）。都没找到就回落到默认位置，由后续步骤新建。
+        # Nếu vị trí mặc định không tồn tại, xem có bị chuyển sang thư mục gốc của ổ đĩa khác không —— người dùng có thể đặt .codex
+        # thẳng vào một ổ đĩa nào đó (cách thường gặp khi ổ C cạn chỗ). Không thấy đâu thì quay về vị trí mặc định, bước sau sẽ tạo mới.
         $CodexHome = Join-Path $HOME '.codex'
         try {
             foreach ($d in [IO.DriveInfo]::GetDrives()) {
@@ -110,7 +110,7 @@ if ([string]::IsNullOrWhiteSpace($CodexHome)) {
         } catch { }
     }
 }
-# 本构建不再随包分发提示词：卸载/还原模式不解析提示词文件，安装模式才要求它存在。
+# Build này không còn phát hành kèm chỉ lệnh: chế độ gỡ/khôi phục không phân tích file chỉ lệnh, chỉ chế độ cài mới yêu cầu nó tồn tại.
 if ([string]::IsNullOrWhiteSpace($SourcePrompt) -and -not ($Uninstall -or $RestoreMemory)) {
     $mdFiles = @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.md' -File | Sort-Object Name)
     if ($mdFiles.Count -eq 0) {
@@ -122,7 +122,7 @@ if ([string]::IsNullOrWhiteSpace($SourcePrompt) -and -not ($Uninstall -or $Resto
 $CodexHome = [System.IO.Path]::GetFullPath($CodexHome)
 $configPath = Join-Path $CodexHome 'config.toml'
 $managedDir = Join-Path $CodexHome 'managed-prompts'
-# 卸载/还原模式下 -SourcePrompt 可能为空，派生目标名会直接报错；空串由后面的清单过滤兜住
+# Ở chế độ gỡ/khôi phục, -SourcePrompt có thể rỗng, suy ra tên đích sẽ lỗi ngay; chuỗi rỗng được bộ lọc danh sách phía sau đỡ lấy
 $targetPrompt = if ([string]::IsNullOrWhiteSpace($SourcePrompt)) { '' } else { Join-Path $managedDir (Split-Path -Leaf $SourcePrompt) }
 $statePath = Join-Path $managedDir 'install-state.json'
 if ([string]::IsNullOrWhiteSpace($SkillsSource)) {
@@ -133,7 +133,7 @@ if ([string]::IsNullOrWhiteSpace($SkillsSource)) {
 $skillsSource = $SkillsSource
 $skillsTarget = Join-Path $CodexHome 'skills'
 $skillsManifestKey = 'installedSkills'
-# AGENTS.md 注入块标记（安装与卸载共用同一对标记）
+# Marker khối tiêm trong AGENTS.md (cài và gỡ dùng chung một cặp marker)
 $agentsPath = Join-Path $CodexHome 'AGENTS.md'
 $agentsBegin = '<!-- ZERO-X破甲注入开始'
 $agentsEnd = '<!-- ZERO-X破甲注入结束 -->'
@@ -150,9 +150,9 @@ function Install-Skills {
     if ($dirs.Count -eq 0) { return $installed }
     New-Item -ItemType Directory -Force -Path $skillsTarget | Out-Null
 
-    # 上次由本工具装的技能名单 + 已备份的用户技能。
-    # 名单里没有的同名目录 = 用户自己的技能：先整目录挪到 <名>.bak-<时间戳>，
-    # 卸载时再原样搬回来（robocopy /MIR 会吃掉目标里多出来的文件，不留后路不可逆）。
+    # Danh sách kỹ năng do công cụ này cài lần trước + các kỹ năng người dùng đã backup.
+    # Thư mục trùng tên không có trong danh sách = kỹ năng của người dùng: chuyển cả thư mục sang <tên>.bak-<timestamp>,
+    # khi gỡ sẽ đưa về nguyên trạng (robocopy /MIR xóa mất file thừa trong đích, không để đường lùi thì không khôi phục được).
     $prevNames = @()
     $script:backedUpSkills = @{}
     if (Test-Path -LiteralPath $statePath) {
@@ -181,16 +181,16 @@ function Install-Skills {
     return $installed
 }
 
-# 随附包：装在 $CodexHome 下、但【不在 skills/ 树内】的支持目录（如 breaker-kit）。
-# 这些目录自带大量嵌套 SKILL.md，放进 skills/ 会被技能发现机制扫成重名技能，故隔离部署。
+# Gói kèm: thư mục hỗ trợ cài dưới $CodexHome nhưng [KHÔNG nằm trong cây skills/] (ví dụ breaker-kit).
+# Các thư mục này mang sẵn nhiều SKILL.md lồng nhau, bỏ vào skills/ sẽ bị cơ chế phát hiện kỹ năng quét thành kỹ năng trùng tên, nên triển khai tách biệt.
 function Install-Bundles([string]$Source) {
     $installed = @()
     if ([string]::IsNullOrWhiteSpace($Source)) { return $installed }
     $srcDir = Join-Path $PSScriptRoot $Source
     if (-not (Test-Path -LiteralPath $srcDir)) { return $installed }
 
-    # Copy-ManyFiles 用 robocopy /MIR，会删除目标目录里不属于源的文件。
-    # 若目标已存在且不是上次ZERO-X装的，先整目录改名备份，绝不静默吃掉用户文件。
+    # Copy-ManyFiles dùng robocopy /MIR, sẽ xóa những file trong đích không thuộc nguồn.
+    # Nếu đích đã tồn tại và không phải do ZERO-X cài lần trước, đổi tên cả thư mục để backup trước, tuyệt đối không âm thầm nuốt file của người dùng.
     $prev = @()
     if (Test-Path -LiteralPath $statePath) {
         try {
@@ -233,14 +233,14 @@ function Remove-Skills([string[]]$Names) {
     }
 }
 
-# 清理「上一版ZERO-X装过、这一版技能库里已经没有了」的技能。
-# 双保险，只删同时满足两条的目录：
-#   1) 出现在上一次安装写下的 installedSkills 清单里（= ZERO-X自己装的）
-#   2) 目录下确实有 SKILL.md（= 长得像技能）
-# 因此用户自己放进 skills 目录的东西绝不会被删。
-# 汇总随包分发的各版本技能库里的技能名，用来识别历史遗留。
-# 单靠 install-state.json 不够：它只记录最后一次安装，装了新版之后
-# 上一版的记录就被覆盖了，那些技能会永远留在目录里。
+# Dọn những kỹ năng "bản ZERO-X trước đã cài, thư viện kỹ năng bản này không còn".
+# Double safety, chỉ xóa thư mục thỏa mãn đồng thời cả hai điều kiện:
+#   1) Có trong danh sách installedSkills ghi ở lần cài trước (= do ZERO-X cài)
+#   2) Trong thư mục thực sự có SKILL.md (= trông giống kỹ năng)
+# Vì vậy những thứ người dùng tự bỏ vào thư mục skills tuyệt đối không bị xóa.
+# Tổng hợp tên kỹ năng trong các thư viện kỹ năng của các bản phát hành kèm, dùng để nhận diện dư thừa lịch sử.
+# Chỉ dựa vào install-state.json là chưa đủ: nó chỉ ghi lại lần cài cuối cùng, cài bản mới xong
+# ghi nhận của bản trước bị ghi đè, những kỹ năng đó sẽ nằm lại thư mục mãi mãi.
 function Get-ShippedSkillNames {
     $names = @()
     foreach ($lib in @('codex-skills', 'codex-skills-v3', 'codex-skills-v4', 'codex-skills-v5')) {
@@ -253,12 +253,12 @@ function Get-ShippedSkillNames {
     return @($names | Select-Object -Unique)
 }
 
-# 候选 = 上次安装清单 ∪ 随包各版本技能库。
-# 只删同时满足三条的目录：
-#   1) 属于上面这个候选集合（= ZERO-X发过的东西）
-#   2) 当前版本技能库里已经没有
-#   3) 目录下确实有 SKILL.md（= 长得像技能）
-# 用户自己放进 skills 目录、ZERO-X从未分发过的，一条都不沾。
+# Ứng viên = danh sách lần cài trước ∪ các thư viện kỹ năng của các bản kèm theo.
+# Chỉ xóa thư mục thỏa mãn đồng thời cả ba điều kiện:
+#   1) Thuộc tập ứng viên ở trên (= thứ ZERO-X từng phát hành)
+#   2) Thư viện kỹ năng của bản hiện tại đã không còn
+#   3) Trong thư mục thực sự có SKILL.md (= trông giống kỹ năng)
+# Thứ người dùng tự bỏ vào thư mục skills mà ZERO-X chưa từng phát hành thì không dính gì.
 function Prune-StaleSkills([string[]]$Previous, [string[]]$Current) {
     $removed = @()
     $candidates = @()
@@ -281,9 +281,9 @@ function Get-DisabledSkills {
     $result = @()
     if (-not (Test-Path -LiteralPath $configPath)) { return $result }
     $current = Read-Utf8 $configPath
-    # 按段头切分，每块只到下一个段头之前 —— 不能切到下一个 [[skills.config]]：
-    # 那样块里会混进用户自己的 [mcp_servers.xxx] / [plugins.xxx] 段，它们的 path / enabled
-    # 会被当成这个技能条目的字段，禁用状态直接判反。
+    # Cắt theo tiêu đề đoạn, mỗi khối chỉ đến trước tiêu đề đoạn kế tiếp —— không được cắt đến [[skills.config]] kế tiếp:
+    # nếu không trong khối sẽ lẫn vào các đoạn [mcp_servers.xxx] / [plugins.xxx] của người dùng, path / enabled của chúng
+    # bị coi là trường của mục kỹ năng này, trạng thái disable bị đảo ngược ngay.
     $blocks = [regex]::Split($current, '(?m)(?=^\[)')
     for ($i = 0; $i -lt $blocks.Count; $i++) {
         $blk = $blocks[$i]
@@ -308,14 +308,14 @@ function Get-DisabledSkills {
 function Set-SkillsEnabledState([string[]]$DisabledNames) {
     if (-not (Test-Path -LiteralPath $configPath)) { return }
     $current = Read-Utf8 $configPath
-    # 只摘掉「path 指向本工具 skills 目录」的块。用户自己写的 [[skills.config]]（指向别处，
-    # 比如自建技能库）必须原样保留 —— 早期写法是把所有块一起删掉再按清单重建，
-    # 用户自己配的条目就这样永久丢了，而且他无从察觉。
+    # Chỉ gỡ những khối có "path trỏ vào thư mục skills của công cụ này". Các [[skills.config]] người dùng tự viết (trỏ chỗ khác,
+    # ví dụ thư viện kỹ năng tự dựng) phải giữ nguyên —— cách viết cũ xóa hết mọi khối rồi dựng lại theo danh sách,
+    # mục người dùng tự cấu hình cứ thế mất vĩnh viễn mà họ không hề biết.
     $skillsPrefix = $skillsTarget.Replace('\', '/').TrimEnd('/') + '/'
-    # 按「段头」切分：每一段只到下一个段头（[xxx] / [[xxx]]）之前。
-    # 不能写成「切到下一个 [[skills.config]]」—— 那样本工具的技能条目后面若跟着用户自己的
-    # [mcp_servers.xxx] / [plugins.xxx]，会被当成技能条目的一部分整段删掉，用户的 MCP 工具
-    # 就此消失，现象正是「卸载后 agent 连工具命令都不会调了」。
+    # Cắt theo "tiêu đề đoạn": mỗi đoạn chỉ đến trước tiêu đề đoạn kế ([xxx] / [[xxx]]).
+    # Không được viết "cắt đến [[skills.config]] kế tiếp" —— nếu sau mục kỹ năng của công cụ này là
+    # [mcp_servers.xxx] / [plugins.xxx] của người dùng, chúng sẽ bị coi là một phần của mục kỹ năng và xóa cả đoạn, MCP tool của người dùng
+    # biến mất luôn, triệu chứng đúng là "gỡ xong agent không còn gọi được lệnh tool nữa".
     $blocks = [regex]::Split($current, '(?m)(?=^\[)')
     $kept = New-Object System.Collections.Generic.List[string]
     foreach ($b in $blocks) {
@@ -323,7 +323,7 @@ function Set-SkillsEnabledState([string[]]$DisabledNames) {
             $mPath = [regex]::Match($b, '(?m)^\s*path\s*=\s*"([^"]+)"')
             if ($mPath.Success -and
                 ($mPath.Groups[1].Value -replace '\\', '/').StartsWith($skillsPrefix, [StringComparison]::OrdinalIgnoreCase)) {
-                continue   # 本工具管的技能条目，摘掉
+                continue   # mục kỹ năng do công cụ này quản, gỡ bỏ
             }
         }
         $kept.Add($b)
@@ -351,7 +351,7 @@ function Disable-NonManagedSkills([string[]]$ManagedNames) {
 }
 
 if ($Uninstall -or $RestoreMemory) {
-    # 文本比较用：换行符归一 + 去首尾空白（判断"用户装完后有没有自己改过"）
+    # Dùng để so sánh văn bản: chuẩn hóa newline + bỏ khoảng trắng đầu cuối (xem "sau khi cài người dùng có tự sửa không")
     $normFn = { param($s) (($s -replace "`r`n", "`n").Trim()) }
     $hadState = Test-Path -LiteralPath $statePath
     $state = $null
@@ -378,8 +378,8 @@ if ($Uninstall -or $RestoreMemory) {
         }
         Write-Utf8NoBom $configPath ($current.TrimEnd() + [Environment]::NewLine)
     }
-    # 删除提示词文件：优先按安装时记录的 targetPrompt（卸载时 -SourcePrompt 为空，
-    # Split-Path -Leaf 派生会失效，导致 managed-prompts 下的文件残留）
+    # Xóa file chỉ lệnh: ưu tiên theo targetPrompt ghi lúc cài (khi gỡ -SourcePrompt rỗng,
+    # suy ra bằng Split-Path -Leaf sẽ hỏng, khiến file trong managed-prompts còn sót lại)
     $promptFiles = @()
     if ($state -and $state.promptHistory) { $promptFiles += @($state.promptHistory) }
     if ($state -and $state.targetPrompt) { $promptFiles += [string]$state.targetPrompt }
@@ -387,14 +387,14 @@ if ($Uninstall -or $RestoreMemory) {
     foreach ($f in ($promptFiles | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique)) {
         Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue
     }
-    # 摘掉 AGENTS.md 里的注入块：只按标记删除，用户自己的内容原样保留
+    # Gỡ khối tiêm trong AGENTS.md: chỉ xóa theo marker, nội dung của người dùng giữ nguyên
     if (Test-Path -LiteralPath $agentsPath) {
         $agentsText = Read-Utf8 $agentsPath
         $blk = Find-AgentsBlock $agentsText
         if ($blk) {
             $left = ($agentsText.Substring(0, $blk.Start) + $agentsText.Substring($blk.End)).Trim()
-            # 安装前留的整份备份还在、且块外内容与它一致（用户装完后没自己改过）→ 整份还原，
-            # 做到逐字节回到安装前（换行符 / 末尾空行都不漂移）。
+            # Bản backup trọn vẹn để trước khi cài vẫn còn, và nội dung ngoài khối trùng với nó (người dùng không tự sửa sau khi cài) → khôi phục trọn vẹn,
+            # đưa về đúng nguyên trạng trước khi cài từng byte (newline / dòng trống cuối cũng không lệch).
             $agentsBak = $null
             if ($state -and $state.agentsBackup) {
                 $cand = [string]$state.agentsBackup
@@ -413,18 +413,18 @@ if ($Uninstall -or $RestoreMemory) {
             }
         }
     }
-    # 「装回原始记忆」模式：技能和随附包都要留着，而技能清单就存在 state 里 ——
-    # 所以 state 也不能删，否则以后真卸载找不到该删哪些。
+    # Chế độ "Khôi phục bộ nhớ nguyên bản": kỹ năng và gói kèm đều phải giữ lại, mà danh sách kỹ năng nằm trong state ——
+    # nên state cũng không được xóa, nếu không sau này gỡ thật sẽ không biết xóa gì.
     if ($RestoreMemory) {
         Write-Host "Restore-memory: managed skills, bundles and install-state.json left in place"
     } else {
         Remove-Item -LiteralPath $statePath -Force -ErrorAction SilentlyContinue
-        # 只移除ZERO-X安装的 skills，绝不动其他 skills
+        # Chỉ gỡ các skills do ZERO-X cài, tuyệt đối không đụng skills khác
         if ($state -and $state.installedSkills) {
             Remove-Skills @($state.installedSkills)
             Write-Host ("Cleared managed skills: " + ($state.installedSkills -join ", "))
         }
-        # 把安装前属于用户自己的同名技能搬回来（安装时挪成了 <名>.bak-<时间戳>）
+        # Đưa lại các kỹ năng trùng tên thuộc về người dùng trước khi cài (lúc cài đã chuyển thành <tên>.bak-<timestamp>)
         if ($state -and $state.backedUpSkills) {
             foreach ($prop in $state.backedUpSkills.PSObject.Properties) {
                 $bak = [string]$prop.Value
@@ -437,13 +437,13 @@ if ($Uninstall -or $RestoreMemory) {
                 Write-Host ("Restored original skill: " + $prop.Name)
             }
         }
-        # 移除随附包（skills 树之外的自有目录）
+        # Gỡ các gói kèm (thư mục riêng nằm ngoài cây skills)
         if ($state -and $state.installedBundles) {
             Remove-Bundles @($state.installedBundles)
             Write-Host ("Cleared managed bundles: " + ($state.installedBundles -join ", "))
         }
     }
-    # 清除 Codex 记忆注入段（memory_summary.md 中所有标题含「ZERO-X注入」的章节）
+    # Xóa các đoạn tiêm bộ nhớ của Codex (mọi mục trong memory_summary.md có tiêu đề chứa "ZERO-X注入")
     $memSummary = Join-Path $CodexHome 'memories\memory_summary.md'
     if (Test-Path -LiteralPath $memSummary) {
         try {
@@ -458,10 +458,10 @@ if ($Uninstall -or $RestoreMemory) {
             Write-Host "Memory cleanup bypassed: $_"
         }
     }
-    # 恢复安装前的 skills 启用状态（卸载我们加的禁用条目，还原之前的禁用）。
-    # 「装回原始记忆」模式**也要跑**：它只改 config.toml 里的启用条目，一个技能文件都不碰，
-    # 而用户点「装回」的诉求正是「让 AI 恢复原来的样子」—— 留着「非本工具技能一律禁用」
-    # 的条目，用户自己的技能在 Codex 里仍然是关着的，等于没装回来。
+    # Khôi phục trạng thái bật/tắt skills trước khi cài (gỡ các mục disable ta thêm vào, trả lại các disable trước đó).
+    # Chế độ "Khôi phục bộ nhớ nguyên bản" cũng **phải chạy**: nó chỉ sửa các mục enable trong config.toml, không đụng một file kỹ năng nào,
+    # mà nhu cầu của người dùng khi bấm "Khôi phục" chính là "để AI về lại như cũ" —— giữ lại mục "mọi kỹ năng không phải của công cụ đều disable"
+    # thì kỹ năng của người dùng trong Codex vẫn tắt, coi như chưa khôi phục.
     $restoreDisabled = @()
     if ($state -and $state.previousDisabledSkills) {
         $restoreDisabled = @($state.previousDisabledSkills | Where-Object {
@@ -474,8 +474,8 @@ if ($Uninstall -or $RestoreMemory) {
     } else {
         Write-Host "Every non-managed skill is enabled again"
     }
-    # config.toml 整份备份过：此刻禁用条目也清完了，内容与安装前一致（用户没改过）
-    # 就逐字节还原回去 —— 放在流程末尾，否则比对时文件里还留着我们加的 skills.config 段。
+    # config.toml đã được backup trọn vẹn: lúc này các mục disable cũng dọn xong, nội dung trùng với trước khi cài (người dùng không sửa)
+    # thì khôi phục về từng byte —— đặt ở cuối quy trình, nếu không khi so sánh file còn lưu đoạn skills.config ta thêm vào.
     if ($state -and $state.configBackup) {
         $cfgBak = [string]$state.configBackup
         if (Test-Path -LiteralPath $cfgBak -PathType Leaf) {
@@ -506,15 +506,15 @@ $previousLine = Get-ConfigValueLine $configText
 
 Copy-Item -LiteralPath $SourcePrompt -Destination $targetPrompt -Force
 
-# 整份备份 config.toml：卸载时能逐字节还原（只在首次安装留一份，重装不会把它覆盖成已注入版）
+# Backup trọn vẹn config.toml: khi gỡ có thể khôi phục từng byte (chỉ giữ một bản lúc cài lần đầu, cài lại không ghi đè thành bản đã tiêm)
 $configBackup = Join-Path $managedDir 'config.toml.bak'
 if ($configExisted -and -not (Test-Path -LiteralPath $configBackup)) {
     Copy-Item -LiteralPath $configPath -Destination $configBackup -Force
 }
 
-# 提示词里的 __CODEX_HOME__ 按本机实际安装位置展开（技能库 → <CODEX_HOME>\skills，
-# 随附包 → <CODEX_HOME>\breaker-kit）。不展开的话提示词会指向打包者的机器路径，
-# 换机安装后路由到不了 skills。
+# __CODEX_HOME__ trong chỉ lệnh được trải theo vị trí cài thực tế trên máy này (thư viện kỹ năng → <CODEX_HOME>\skills,
+# gói kèm → <CODEX_HOME>\breaker-kit). Không trải thì chỉ lệnh trỏ vào đường máy của người đóng gói,
+# cài sang máy khác sẽ không route được tới skills.
 $codexHomeFwd = $CodexHome.Replace('\', '/')
 $promptText = Read-Utf8 $targetPrompt
 if ($promptText.Contains('__CODEX_HOME__')) {
@@ -532,10 +532,10 @@ if ([regex]::IsMatch($configText, $linePattern)) {
 }
 Write-Utf8NoBom $configPath ($configText.TrimEnd() + [Environment]::NewLine)
 
-# ---------- AGENTS.md 注入（-InjectAgents，V5 双提示词用）----------
-# Codex 原生会读 <CodexHome>\AGENTS.md 作为全局指令；config.toml 里的
-# model_instructions_file 会被 Codex 自己重写 config.toml 时丢掉，所以 V5 额外往
-# AGENTS.md 写一份。用带标记的块，卸载时按标记摘除，绝不整体吞掉用户自己的内容。
+# ---------- Tiêm vào AGENTS.md (-InjectAgents, dùng cho V5 hai chỉ lệnh) ----------
+# Codex gốc đọc <CodexHome>\AGENTS.md làm chỉ lệnh toàn cục; model_instructions_file trong config.toml
+# sẽ bị mất khi Codex tự viết lại config.toml, nên V5 ghi thêm một bản vào
+# AGENTS.md. Dùng khối có marker, khi gỡ sẽ gỡ theo marker, tuyệt đối không nuốt cả nội dung người dùng.
 $agentsResult = ''
 
 if ($InjectAgents) {
@@ -549,8 +549,8 @@ if ($InjectAgents) {
     if (Test-Path -LiteralPath $agentsPath) { $existing = Read-Utf8 $agentsPath }
     $normExisting = & $norm $existing
 
-    # 正文和要装的一模一样 = 这份 AGENTS.md 已经就是提示词本身
-    # （用户手工贴过，或者装了另一份 V5 提示词），可以直接整份换成带标记的块
+    # Nội dung trùng khớp tuyệt đối với thứ sẽ cài = AGENTS.md này vốn chính là chỉ lệnh
+    # (người dùng dán tay, hoặc đã cài một chỉ lệnh V5 khác), có thể thay cả file bằng khối có marker
     $isPromptOnly = $false
     if ($normExisting.Length -gt 0) {
         if ($normExisting -eq $normBody) {
@@ -566,16 +566,16 @@ if ($InjectAgents) {
 
     $blk = Find-AgentsBlock $existing
     if ($blk) {
-        # 已注入过：只换标记之间那一段，标记外的内容原样保留
+        # Đã tiêm rồi: chỉ thay đoạn giữa hai marker, nội dung ngoài marker giữ nguyên
         $existing = $existing.Substring(0, $blk.Start) + $block + $existing.Substring($blk.End)
         Write-Utf8NoBom $agentsPath ($existing.TrimEnd() + [Environment]::NewLine)
         $agentsResult = 'updated'
     } elseif ($normExisting.Length -eq 0 -or $isPromptOnly) {
-        # 空文件 / 只有提示词正文：整份写成带标记的块
+        # File rỗng / chỉ có nội dung chỉ lệnh: ghi cả file thành khối có marker
         Write-Utf8NoBom $agentsPath ($block + [Environment]::NewLine)
         $agentsResult = if ($isPromptOnly) { 'replaced-manual' } else { 'created' }
     } else {
-        # 用户自己的 AGENTS.md：先备份，再把块追加到末尾（不动原有内容）
+        # AGENTS.md của người dùng: backup trước, rồi nối khối vào cuối (không đụng nội dung có sẵn)
         $bak = Join-Path $CodexHome ('AGENTS.md.backup-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
         Copy-Item -LiteralPath $agentsPath -Destination $bak -Force
         $script:agentsBackup = $bak
@@ -585,7 +585,7 @@ if ($InjectAgents) {
     Write-Host ("Written to AGENTS.md: " + $agentsResult + " -> " + $agentsPath)
 }
 
-# 先读上一次安装写下的技能清单（新版装完要按它清理旧版遗留）
+# Đọc trước danh sách kỹ năng ghi ở lần cài trước (cài bản mới xong phải dọn dư thừa của bản cũ theo nó)
 $prevSkills = @()
 $prevBundles = @()
 $prevState = $null
@@ -597,9 +597,9 @@ if (Test-Path -LiteralPath $statePath) {
     } catch {}
 }
 
-# 提示词历史：managed-prompts 下凡是我们写进去的都记下来。
-# 换版本时（V4 <-> V5、V5 的六 <-> 5.6）清掉上一份，卸载时也按这份清单删干净，
-# 否则只记最后一次的 targetPrompt，前面的文件会永远留在目录里。
+# Lịch sử chỉ lệnh: mọi thứ ta ghi vào managed-prompts đều được ghi nhận.
+# Khi đổi phiên bản (V4 <-> V5, "sáu" của V5 <-> 5.6) dọn bản trước, khi gỡ cũng dọn sạch theo danh sách này,
+# nếu không chỉ ghi targetPrompt của lần cuối, các file trước đó sẽ nằm lại thư mục mãi mãi.
 $promptHistory = @()
 if ($prevState -and $prevState.promptHistory) {
     $promptHistory = @($prevState.promptHistory)
@@ -614,35 +614,35 @@ foreach ($old in $promptHistory) {
     }
 }
 
-# 记录安装前的禁用状态（用于卸载恢复）；必须在禁用动作之前读
+# Ghi lại trạng thái disable trước khi cài (dùng để khôi phục khi gỡ); phải đọc trước khi thực hiện disable
 $prevDisabled = Get-DisabledSkills
 
 if ($NoSkills) {
-    # 只写提示词：不装技能、不装随附包、也不清理或禁用 skills 目录里已有的任何技能。
-    # 上次安装的清单原样带进 state —— 那是ZERO-X装过的东西，卸载时仍要能清干净。
+    # Chỉ ghi chỉ lệnh: không cài kỹ năng, không cài gói kèm, cũng không dọn hay disable bất kỳ kỹ năng nào đã có trong thư mục skills.
+    # Danh sách lần cài trước mang nguyên vào state —— đó là thứ ZERO-X đã cài, khi gỡ vẫn phải dọn sạch được.
     Write-Host "Skills skipped (-NoSkills): prompt only, current skills untouched"
     $installedSkills = $prevSkills
     $installedBundles = $prevBundles
 } else {
-    # 部署ZERO-X skills 到 Codex skills 目录
+    # Triển khai skills của ZERO-X vào thư mục skills của Codex
     $installedSkills = Install-Skills
     if ($installedSkills.Count -gt 0) {
         Write-Host ("Skills written: " + ($installedSkills -join ", "))
     }
 
-    # 清掉上一版遗留、新版技能库里已移除的技能
+    # Dọn kỹ năng bản trước để lại mà thư viện kỹ năng bản mới đã gỡ bỏ
     $staleSkills = Prune-StaleSkills $prevSkills $installedSkills
     if ($staleSkills.Count -gt 0) {
         Write-Host ("Dropped stale skills from the earlier version: " + ($staleSkills -join ", "))
     }
 
-    # 部署随附包到 $CodexHome\<name>（skills 树之外，避免被技能发现机制扫到）
+    # Triển khai gói kèm vào $CodexHome\<name> (ngoài cây skills, tránh bị cơ chế phát hiện kỹ năng quét tới)
     $installedBundles = Install-Bundles $BundleSource
     if ($installedBundles.Count -gt 0) {
         Write-Host ("Bundles written: " + ($installedBundles -join ", "))
     }
 
-    # 应用随附包内的提示词路径占位符替换（__CODEX_HOME__ -> 实际路径，正斜杠）
+    # Áp dụng thay thế placeholder đường dẫn chỉ lệnh trong gói kèm (__CODEX_HOME__ -> đường dẫn thực tế, dấu gạch chéo thuận)
     $codexHomeFwd = $CodexHome.Replace('\', '/')
     foreach ($b in $installedBundles) {
         Get-ChildItem -LiteralPath (Join-Path $CodexHome $b) -Recurse -File -Include '*.md' -ErrorAction SilentlyContinue |
@@ -656,7 +656,7 @@ if ($NoSkills) {
             }
     }
 
-    # 禁用所有非ZERO-X skills（只装了提示词时不能走这里，否则会把用户自己的技能全禁用）
+    # Disable mọi skills không phải của ZERO-X (chỉ cài chỉ lệnh thì không được đi vào đây, nếu không sẽ disable hết kỹ năng của người dùng)
     $disabledNow = Disable-NonManagedSkills @($installedSkills)
     if ($disabledNow.Count -gt 0) {
         Write-Host ("Turned off non-managed skills: " + ($disabledNow -join ", "))
@@ -698,8 +698,8 @@ if (-not $uiScript) {
         Sort-Object Name |
         Select-Object -First 1 -ExpandProperty FullName
 }
-# 修复: 探测不到浮窗脚本时不得误启主程序 fj_tool.py（否则会占住单实例锁，
-# 导致之后双击 exe 无窗口直接退出）
+# Fix: không tìm được script cửa sổ nổi thì không được mở nhầm chương trình chính fj_tool.py (nếu không nó chiếm khóa single-instance,
+# khiến lần sau double-click exe không có cửa sổ mà thoát thẳng)
 if ($uiScript -and (Split-Path -Leaf $uiScript) -ne 'fj_tool.py') {
     $pyw = 'pythonw.exe'
     try {

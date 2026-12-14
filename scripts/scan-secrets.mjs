@@ -1,16 +1,17 @@
 #!/usr/bin/env node
 /*
-  便携版包 · 敏感信息扫描
+  Gói bản portable · quét thông tin nhạy cảm
 
-  用途：发布前确认产物里没有密钥 / 凭据 / 私钥 / 本机路径，避免推到仓库时被
-  GitHub secret scanning 或 push protection 拦下（也可能真的泄密）。
+  Mục đích: trước khi phát hành, xác nhận sản phẩm không chứa khóa / credential /
+  private key / đường dẫn máy cục bộ, tránh bị GitHub secret scanning hoặc push
+  protection chặn khi đẩy lên repo (hoặc thật sự rò rỉ).
 
-  用法：
-    node scripts/scan-secrets.mjs                       # 默认扫 release/win-unpacked
-    node scripts/scan-secrets.mjs <目录>                # 扫指定目录（如便携版解压目录）
-    node scripts/scan-secrets.mjs <目录> --warn-only    # 只报告，不用退出码报警
+  Cách dùng:
+    node scripts/scan-secrets.mjs                       # mặc định quét release/win-unpacked
+    node scripts/scan-secrets.mjs <thu-muc>             # quét thư mục chỉ định (vd thư mục đã giải nén của bản portable)
+    node scripts/scan-secrets.mjs <thu-muc> --warn-only # chỉ báo cáo, không cảnh báo bằng exit code
 
-  退出码：发现 HIGH 项时返回 1（--warn-only 时始终返回 0）。
+  Exit code: trả về 1 khi phát hiện mục HIGH (--warn-only luôn trả 0).
 */
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { extname, join, relative, resolve } from "node:path";
@@ -19,7 +20,7 @@ const args = process.argv.slice(2);
 const warnOnly = args.includes("--warn-only");
 const target = resolve(args.find((a) => !a.startsWith("--")) || "release/win-unpacked");
 
-/** 只扫文本类文件；二进制（dll/exe/jar/zip/图片/字体）按扩展名跳过。 */
+/** Chỉ quét file dạng text; binary (dll/exe/jar/zip/ảnh/font) bỏ qua theo phần mở rộng. */
 const TEXT_EXT = new Set([
   "", ".md", ".txt", ".json", ".jsonc", ".yml", ".yaml", ".toml", ".ini", ".cfg", ".conf",
   ".env", ".example", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".py", ".ps1", ".psm1",
@@ -27,35 +28,35 @@ const TEXT_EXT = new Set([
   ".pem", ".key", ".crt", ".cer", ".cs", ".go", ".rs", ".rb", ".php", ".vue", ".svelte",
   ".map", ".lock", ".gitignore", ".gitattributes", ".npmrc", ".editorconfig",
 ]);
-const MAX_BYTES = 8 * 1024 * 1024; // 超过 8MB 的文本文件不逐个读，避免拖慢发布流程
+const MAX_BYTES = 8 * 1024 * 1024; // file text trên 8MB không đọc từng cái, tránh làm chậm quy trình phát hành
 
 const RULES = [
-  // ---- HIGH：真凭据 / 私钥，命中就该拦下来 ----
+  // ---- HIGH: credential thật / private key, trúng thì phải chặn lại ----
   { sev: "HIGH", name: "Anthropic API Key", re: /sk-ant-[A-Za-z0-9_-]{24,}/g },
   { sev: "HIGH", name: "OpenRouter API Key", re: /sk-or-v1-[A-Za-z0-9]{32,}/g },
-  { sev: "HIGH", name: "OpenAI 风格 Key", re: /\bsk-[A-Za-z0-9]{32,}\b/g },
+  { sev: "HIGH", name: "Key kiểu OpenAI", re: /\bsk-[A-Za-z0-9]{32,}\b/g },
   { sev: "HIGH", name: "Context7 Key", re: /ctx7sk-[A-Za-z0-9-]{10,}/g },
   { sev: "HIGH", name: "GitHub Token", re: /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b|\bgithub_pat_[A-Za-z0-9_]{20,}/g },
   { sev: "HIGH", name: "AWS Access Key", re: /\bAKIA[0-9A-Z]{16}\b/g },
   { sev: "HIGH", name: "Google API Key", re: /\bAIza[0-9A-Za-z_-]{30,}/g },
   { sev: "HIGH", name: "Slack Token", re: /\bxox[baprs]-[A-Za-z0-9-]{10,}/g },
   { sev: "HIGH", name: "GitLab Token", re: /\bglpat-[A-Za-z0-9_-]{15,}/g },
-  // 必须带 base64 正文才算真私钥；只出现 "-----BEGIN ... KEY-----" 字面量的库源码不算
-  { sev: "HIGH", name: "私钥块", re: /-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY-----[\r\n]+[A-Za-z0-9+/=]{64}/g },
-  { sev: "HIGH", name: "支付宝/微信商户密钥", re: /\b(?:mch_?key|apiclient_?key)\s*[:=]\s*["'][^"']{16,}["']/gi },
+  // phải có phần thân base64 mới tính là private key thật; mã nguồn thư viện chỉ chứa literal "-----BEGIN ... KEY-----" thì không
+  { sev: "HIGH", name: "khối private key", re: /-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY-----[\r\n]+[A-Za-z0-9+/=]{64}/g },
+  { sev: "HIGH", name: "khối merchant key Alipay/WeChat", re: /\b(?:mch_?key|apiclient_?key)\s*[:=]\s*["'][^"']{16,}["']/gi },
 
-  // ---- MEDIUM：可能是凭据，也可能是示例；需要人工确认 ----
-  { sev: "MEDIUM", name: "疑似 Bearer / JWT", re: /Bearer\s+eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g },
-  { sev: "MEDIUM", name: "JWT 字面量", re: /eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g },
-  { sev: "MEDIUM", name: "密钥赋值", re: /(?:api[_-]?key|apikey|secret|password|passwd|access[_-]?token|auth[_-]?token)\s*[:=]\s*["'][^"'\s]{16,}["']/gi },
-  { sev: "MEDIUM", name: "真实 .env 文件", re: /^(?:[A-Z0-9_]{3,}_(?:KEY|TOKEN|SECRET|PASSWORD))=.{12,}$/gm },
+  // ---- MEDIUM: có thể là credential, cũng có thể là ví dụ; cần người xác nhận ----
+  { sev: "MEDIUM", name: "nghi Bearer / JWT", re: /Bearer\s+eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g },
+  { sev: "MEDIUM", name: "literal JWT", re: /eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g },
+  { sev: "MEDIUM", name: "gán giá trị khóa", re: /(?:api[_-]?key|apikey|secret|password|passwd|access[_-]?token|auth[_-]?token)\s*[:=]\s*["'][^"'\s]{16,}["']/gi },
+  { sev: "MEDIUM", name: "file .env thật", re: /^(?:[A-Z0-9_]{3,}_(?:KEY|TOKEN|SECRET|PASSWORD))=.{12,}$/gm },
 
-  // ---- LOW：本机路径 / 内部地址，不算泄密但会暴露打包机环境 ----
-  { sev: "LOW", name: "本机绝对路径", re: /[A-Za-z]:[\\/](?:Users|好用的|项目|rtyyyyy)[^\s"']{6,}/g },
-  { sev: "LOW", name: "内网 IP", re: /\b(?:10|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/g },
+  // ---- LOW: đường dẫn máy cục bộ / địa chỉ nội bộ, không tính rò rỉ nhưng lộ môi trường máy build ----
+  { sev: "LOW", name: "đường dẫn tuyệt đối cục bộ", re: /[A-Za-z]:[\\/](?:Users|\u597d\u7528\u7684|\u9879\u76ee|rtyyyyy)[^\s"']{6,}/g },
+  { sev: "LOW", name: "IP nội bộ", re: /\b(?:10|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/g },
 ];
 
-/** 明确是「上游第三方库的公开测试夹具」的白名单：命中但不算问题。 */
+/** Whitelist cho các "fixture test công khai của thư viện bên thứ ba upstream" chắc chắn: trúng nhưng không tính là vấn đề. */
 const ALLOWLIST = [
   /node_modules[\\/]node_modules[\\/]jose[\\/]/,
   /cryptography[\\/]hazmat[\\/]primitives[\\/]serialization[\\/]ssh\.py$/,
@@ -124,16 +125,16 @@ for (const file of walk(target)) {
 const order = { HIGH: 0, MEDIUM: 1, LOW: 2 };
 findings.sort((a, b) => order[a.sev] - order[b.sev] || a.file.localeCompare(b.file));
 
-console.log(`\n=== 敏感信息扫描: ${target} ===`);
-console.log(`扫描文本文件 ${scanned} 个，跳过非文本/超大文件 ${skipped} 个\n`);
+console.log(`\n=== quét thông tin nhạy cảm: ${target} ===`);
+console.log(`đã quét ${scanned} file text, bỏ qua ${skipped} file không phải text/quá lớn\n`);
 
 if (findings.length === 0) {
-  console.log("未发现任何密钥 / 凭据 / 本机路径特征。");
+  console.log("không phát hiện dấu vết khóa / credential / đường dẫn cục bộ nào.");
 } else {
   for (const sev of ["HIGH", "MEDIUM", "LOW"]) {
     const group = findings.filter((f) => f.sev === sev);
     if (group.length === 0) continue;
-    console.log(`--- ${sev}（${group.length}）---`);
+    console.log(`--- ${sev} (${group.length}) ---`);
     for (const f of group) {
       console.log(`  [${f.name}] ${f.file}  x${f.count}\n      ${f.sample}`);
     }
@@ -143,8 +144,8 @@ if (findings.length === 0) {
 
 const high = findings.filter((f) => f.sev === "HIGH").length;
 const medium = findings.filter((f) => f.sev === "MEDIUM").length;
-console.log(`汇总: HIGH ${high} · MEDIUM ${medium} · LOW ${findings.length - high - medium}`);
+console.log(`tổng: HIGH ${high} · MEDIUM ${medium} · LOW ${findings.length - high - medium}`);
 if (high > 0) {
-  console.log("存在高危项 —— 推仓库前请处理（删掉真凭据，或确认是上游测试夹具后加白名单）。");
+  console.log("có mục nguy hiểm cao —— hãy xử lý trước khi đẩy repo (xóa credential thật, hoặc xác nhận là fixture test upstream rồi thêm whitelist).");
   if (!warnOnly) process.exit(1);
 }

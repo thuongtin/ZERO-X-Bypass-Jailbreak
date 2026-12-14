@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 
-// 让 TypeScript 认识 Vite 的资源导入（png / svg / woff2 等）
+// Cho TypeScript biết các import tài nguyên của Vite (png / svg / woff2 v.v.)
 declare module "*.png" {
   const src: string;
   export default src;

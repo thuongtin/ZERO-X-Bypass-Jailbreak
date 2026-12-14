@@ -1,8 +1,8 @@
 ﻿/**
- * ZERO-X破甲 · 界面
+ * ZERO-X ArmorBreak · Giao diện
  *
- * 布局：顶部导航 + 目标卡片网格 + 右侧抽屉，
- * 组件与配色全部来自 Astryx 深色主题。功能仍走 preload 暴露的 window.hs。
+ * Bố cục: điều hướng trên cùng + lưới thẻ mục tiêu + ngăn kéo bên phải,
+ * component và màu sắc lấy từ Astryx dark theme. Chức năng vẫn đi qua window.hs do preload expose.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 
@@ -53,10 +53,10 @@ const STATUS_DOT: Record<Tone, "neutral" | "accent" | "success" | "error"> = {
 };
 
 const PATCH_LABEL: Record<string, string> = {
-  applied: "已应用",
-  pending: "未应用",
-  skipped: "锚点不匹配",
-  missing: "未找到文件",
+  applied: "Đã áp dụng",
+  pending: "Chưa áp dụng",
+  skipped: "Neo không khớp",
+  missing: "Không thấy tệp",
 };
 
 export function App() {
@@ -65,20 +65,20 @@ export function App() {
   const [installed, setInstalled] = useState<InstalledMap>({});
   const [memory, setMemory] = useState<MemoryPrompt>(null);
   const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState("就绪");
+  const [status, setStatus] = useState("Sẵn sàng");
   const [level, setLevel] = useState<Tone>("idle");
   const [logText, setLogText] = useState("");
   const [logOpen, setLogOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [tutorialOpen, setTutorialOpen] = useState(false);
-  // 「记忆」页：编辑 memory 目录里的指令正文
-  const [memName, setMemName] = useState("指令集.md");
+  // Trang “Ký ức”: sửa nội dung chỉ lệnh trong thư mục memory
+  const [memName, setMemName] = useState("lenh-tap.md");
   const [memText, setMemText] = useState("");
   const [memSaved, setMemSaved] = useState("");
   const [memBusy, setMemBusy] = useState(false);
-  // 注入模式：full = memory 下完整提示词；targeted = memory/针对 下按目标的短提示词
+  // Chế độ tiêm: full = chỉ lệnh đầy đủ trong memory; targeted = chỉ lệnh ngắn theo mục tiêu trong memory/targeted
   const [injectMode, setInjectMode] = useState<InjectMode>("full");
-  // 「技能」页：浏览与编辑随包技能库
+  // Trang “Kỹ năng”: xem và sửa thư viện kỹ năng đi kèm gói
   const [skillItems, setSkillItems] = useState<SkillItem[]>([]);
   const [skillTargets, setSkillTargets] = useState<Record<string, SkillTargetState>>({});
   const [skillId, setSkillId] = useState("");
@@ -87,7 +87,7 @@ export function App() {
   const [skillBusy, setSkillBusy] = useState(false);
   const [newSkillName, setNewSkillName] = useState("");
   const [newSkillDesc, setNewSkillDesc] = useState("");
-  // 「MCP」页：注册表 + 一键写入客户端
+  // Trang “MCP”: registry + một nút ghi vào client
   const [mcpServers, setMcpServers] = useState<McpServer[]>([]);
   const [mcpTargets, setMcpTargets] = useState<Record<string, string>>({});
   const [mcpFile, setMcpFile] = useState("");
@@ -97,10 +97,10 @@ export function App() {
   const [mcpArgs, setMcpArgs] = useState("");
   const [mcpEnv, setMcpEnv] = useState("");
   const [mcpBusy, setMcpBusy] = useState(false);
-  // 「深度」页：客户端打包文件补丁（等长替换）
+  // Trang “Sâu”: bản vá tệp đóng gói của client (thay thế cùng độ dài)
   const [patches, setPatches] = useState<PatchItem[]>([]);
   const [patchBusy, setPatchBusy] = useState(false);
-  // 每个目标的「强化补丁破甲」开关，默认开启（未显式关闭即为 true）
+  // Công tắc “Bản vá tăng cường” của từng mục tiêu, mặc định bật (chưa tắt tường minh là true)
   const [patchEnabled, setPatchEnabled] = useState<Record<string, boolean>>(() => {
     try {
       return JSON.parse(localStorage.getItem("zx.patchEnabled") || "{}");
@@ -127,14 +127,14 @@ export function App() {
     setMemSaved(f.text);
   }, []);
 
-  // 只在进入记忆页时读盘：安装后的自动刷新不能把正在编辑的内容冲掉
+  // Chỉ đọc đĩa khi vào trang ký ức: tự động làm mới sau khi cài không được ghi đè nội dung đang sửa
   useEffect(() => {
     if (section === "memory") void loadMemory();
   }, [section, loadMemory]);
 
   const memDirty = memText !== memSaved;
 
-  // 「技能」页：进页面时读列表，点左侧读一份正文
+  // Trang “Kỹ năng”: vào trang thì đọc danh sách, bấm bên trái thì đọc một nội dung
   const loadSkillList = useCallback(async () => {
     const list = await hs.skillsList();
     setSkillItems(list.items);
@@ -152,7 +152,7 @@ export function App() {
   const openSkill = useCallback(async (id: string) => {
     const f = await hs.skillsRead(id);
     if (!f.ok) {
-      setToast("读取失败：" + (f.error || "文件不存在"));
+      setToast("Đọc thất bại: " + (f.error || "tệp không tồn tại"));
       return;
     }
     setSkillId(id);
@@ -172,53 +172,53 @@ export function App() {
       const r = await hs.skillsWrite(skillId, skillText);
       if (r.ok) {
         setSkillSaved(skillText);
-        setToast(`已保存 ${skillId}（${r.chars} 字）`);
+        setToast(`Đã lưu ${skillId} (${r.chars} ký tự)`);
         const list = await hs.skillsList();
         setSkillItems(list.items);
         setSkillTargets(list.targets);
       } else {
-        setToast("保存失败：" + (r.error || "无法写入文件"));
+        setToast("Lưu thất bại: " + (r.error || "không ghi được tệp"));
       }
     } finally {
       setSkillBusy(false);
     }
   };
 
-  /** 新建技能：只收名称与一句描述，正文用模板打开，随后可直接编辑。 */
+  /** Tạo kỹ năng mới: chỉ nhận tên và một câu mô tả, nội dung mở theo mẫu, sau đó sửa trực tiếp được. */
   const createSkill = async () => {
     const name = newSkillName.trim();
     if (!name) {
-      setToast("先填技能名称");
+      setToast("Hãy điền tên kỹ năng trước");
       return;
     }
     const r = await hs.skillsCreate(name, newSkillDesc.trim());
     if (!r.ok || !r.id) {
-      setToast("新建失败：" + (r.error || "未知错误"));
+      setToast("Tạo mới thất bại: " + (r.error || "lỗi không xác định"));
       return;
     }
     setNewSkillName("");
     setNewSkillDesc("");
     await loadSkillList();
     await openSkill(r.id);
-    setToast(`已新建技能 ${r.id}`);
+    setToast(`Đã tạo kỹ năng ${r.id}`);
   };
 
   const removeSkill = async () => {
     if (!skillId) return;
-    if (!window.confirm(`删除技能 ${skillId}？目录会被整个移除。`)) return;
+    if (!window.confirm(`Xóa kỹ năng ${skillId}? Toàn bộ thư mục sẽ bị gỡ.`)) return;
     const r = await hs.skillsDelete(skillId);
     if (!r.ok) {
-      setToast("删除失败：" + (r.error || "未知错误"));
+      setToast("Xóa thất bại: " + (r.error || "lỗi không xác định"));
       return;
     }
     setSkillId("");
     setSkillText("");
     setSkillSaved("");
     await loadSkillList();
-    setToast(`已删除 ${r.id}`);
+    setToast(`Đã xóa ${r.id}`);
   };
 
-  // 「MCP」页
+  // Trang “MCP”
   const loadMcp = useCallback(async () => {
     const j = await hs.mcpList();
     setMcpServers(j.servers);
@@ -250,7 +250,7 @@ export function App() {
     setMcpEnv("");
   };
 
-  /** 环境变量按「一行一个 KEY=VALUE」输入，空行忽略。 */
+  /** Biến môi trường nhập theo “mỗi dòng một KEY=VALUE”, dòng trống bỏ qua. */
   const parseEnv = (text: string) => {
     const env: Record<string, string> = {};
     for (const line of text.split(/\r?\n/)) {
@@ -275,38 +275,38 @@ export function App() {
         enabled: true,
       });
       if (!r.ok) {
-        setToast("保存失败：" + (r.error || "未知错误"));
+        setToast("Lưu thất bại: " + (r.error || "lỗi không xác định"));
         return;
       }
       resetMcpForm();
       await loadMcp();
-      setToast(`已保存 MCP：${r.server?.name}`);
+      setToast(`Đã lưu MCP: ${r.server?.name}`);
     } finally {
       setMcpBusy(false);
     }
   };
 
   const removeMcp = async (id: string) => {
-    if (!window.confirm("从注册表移除这条 MCP？已写入客户端配置的不会自动删除。")) return;
+    if (!window.confirm("Gỡ MCP này khỏi registry? Các bản đã ghi vào cấu hình client sẽ không tự xóa.")) return;
     const r = await hs.mcpRemove(id);
     if (!r.ok) {
-      setToast("删除失败：" + (r.error || "未知错误"));
+      setToast("Xóa thất bại: " + (r.error || "lỗi không xác định"));
       return;
     }
     await loadMcp();
-    setToast("已移除");
+    setToast("Đã gỡ");
   };
 
   const applyMcp = async (targetId: string) => {
     const r = await hs.mcpApply(targetId);
     if (!r.ok) {
-      setToast("写入失败：" + (r.error || "未知错误"));
+      setToast("Ghi thất bại: " + (r.error || "lỗi không xác định"));
       return;
     }
-    setToast(`已写入 ${targetId}（${r.count} 个）`);
+    setToast(`Đã ghi vào ${targetId} (${r.count} mục)`);
   };
 
-  // 「深度」页：客户端补丁
+  // Trang “Sâu”: bản vá client
   const loadPatches = useCallback(async () => {
     setPatches(await hs.patchList());
   }, []);
@@ -319,7 +319,7 @@ export function App() {
     setPatchBusy(true);
     try {
       const r = await hs.patchApply(id);
-      setToast(r.ok ? `已应用补丁：替换 ${r.changed} 处` : "应用失败：" + (r.error || "未知错误"));
+      setToast(r.ok ? `Đã áp dụng bản vá: thay thế ${r.changed} chỗ` : "Áp dụng thất bại: " + (r.error || "lỗi không xác định"));
       await loadPatches();
     } finally {
       setPatchBusy(false);
@@ -330,7 +330,7 @@ export function App() {
     setPatchBusy(true);
     try {
       const r = await hs.patchRevert(id);
-      setToast(r.ok ? "已从备份还原" : "还原失败：" + (r.error || "未知错误"));
+      setToast(r.ok ? "Đã khôi phục từ bản sao lưu" : "Khôi phục thất bại: " + (r.error || "lỗi không xác định"));
       await loadPatches();
     } finally {
       setPatchBusy(false);
@@ -340,14 +340,14 @@ export function App() {
   const patchOf = (targetId: string) => patches.find((p) => p.client === targetId);
   const patchOn = (targetId: string) => patchEnabled[targetId] !== false;
 
-  /** 勾选即应用，取消勾选即从备份还原。 */
+  /** Tích chọn là áp dụng, bỏ chọn là khôi phục từ bản sao lưu. */
   const togglePatch = async (targetId: string, on: boolean) => {
     const next = { ...patchEnabled, [targetId]: on };
     setPatchEnabled(next);
     try {
       localStorage.setItem("zx.patchEnabled", JSON.stringify(next));
     } catch {
-      /* 隐私模式下写不了就只在内存生效 */
+      /* Chế độ riêng tư không ghi được thì chỉ hiệu lực trong bộ nhớ */
     }
     const p = patchOf(targetId);
     if (!p) return;
@@ -362,10 +362,10 @@ export function App() {
       if (r.ok) {
         setMemSaved(memText);
         setMemName(r.name || memName);
-        setToast(`已保存 ${r.name}（${r.chars} 字）`);
+        setToast(`Đã lưu ${r.name} (${r.chars} ký tự)`);
         refresh();
       } else {
-        setToast("保存失败：" + (r.error || "无法写入文件"));
+        setToast("Lưu thất bại: " + (r.error || "không ghi được tệp"));
       }
     } finally {
       setMemBusy(false);
@@ -403,10 +403,10 @@ export function App() {
       try {
         const res = await fn();
         setLevel(res.ok ? "ok" : "err");
-        setStatus(res.ok ? `${label.replace("正在", "")}完成` : `${label.replace("正在", "")}失败（退出码 ${res.code ?? "?"}）`);
+        setStatus(res.ok ? `${label.replace("Đang ", "")} hoàn thành` : `${label.replace("Đang ", "")} thất bại (mã thoát ${res.code ?? "?"})`);
         if (!res.ok) {
           const reason = res.error || res.out || "";
-          setToast(reason.includes("记忆文件为空") ? "记忆文件为空：请先把提示词粘进 memory 目录下的 .md 文件" : reason.slice(0, 200) || "操作失败");
+          setToast(reason.includes("Tệp bộ nhớ trống") ? "Tệp bộ nhớ trống: hãy dán chỉ lệnh vào tệp .md trong thư mục memory trước" : reason.slice(0, 200) || "Thao tác thất bại");
         }
       } finally {
         setBusy(false);
@@ -417,19 +417,20 @@ export function App() {
   );
 
   /**
-     安装：默认全量。全量失败或回读没找到注入内容时，询问用户是否改用针对短提示词重试，
-     不自动切换——由用户决定。
+    Cài đặt: mặc định toàn bộ. Khi cài toàn bộ thất bại hoặc đọc lại không thấy nội dung tiêm,
+    hỏi người dùng có muốn đổi sang chỉ lệnh ngắn theo mục tiêu để thử lại không,
+    không tự chuyển đổi — để người dùng quyết định.
   */
   const installWithMode = (id: string, mode: InjectMode) =>
-    run(mode === "targeted" ? "正在针对注入" : "正在安装", async () => {
-      // 勾了「强化补丁破甲」的目标：安装前先把补丁打上（失败不阻塞安装）
+    run(mode === "targeted" ? "Đang ghi chỉ lệnh theo mục tiêu" : "Đang cài đặt", async () => {
+      // Mục tiêu đã bật “Bản vá tăng cường”: áp bản vá trước khi cài (thất bại không chặn cài đặt)
       const pe = patches.find((x) => x.client === id);
       if (pe && patchEnabled[id] !== false && pe.state === "pending") {
         try {
           await hs.patchApply(pe.id);
           await loadPatches();
         } catch {
-          /* 客户端运行中或锚点不匹配，安装继续 */
+          /* Client đang chạy hoặc neo không khớp, cài đặt tiếp tục */
         }
       }
       const r = await hs.install(id, mode);
@@ -439,10 +440,10 @@ export function App() {
 
       if (mode === "full") {
         const why = failed
-          ? (r.error || r.out || "安装失败")
-          : "安装完成，但未在目标文件里找到注入内容";
+          ? (r.error || r.out || "Cài đặt thất bại")
+          : "Cài đặt xong nhưng không thấy nội dung tiêm trong tệp mục tiêu";
         const go = window.confirm(
-          `全量注入未成功：${String(why).slice(0, 160)}\n\n是否改用「针对短提示词」重试？`,
+          `Tiêm toàn bộ chưa thành công: ${String(why).slice(0, 160)}\n\nCó muốn thử lại bằng “chỉ lệnh ngắn theo mục tiêu” không?`,
         );
         if (go) {
           setInjectMode("targeted");
@@ -451,33 +452,33 @@ export function App() {
         return r;
       }
 
-      if (unverified) setToast("完成，但未在目标文件里找到注入内容，请查看运行日志");
+      if (unverified) setToast("Hoàn tất, nhưng không thấy nội dung tiêm trong tệp mục tiêu, hãy xem nhật ký chạy");
       return r;
     });
 
   const install = (id: string) => installWithMode(id, injectMode);
 
   const uninstall = (id: string) =>
-    run("正在卸载", async () => {
+    run("Đang gỡ cài đặt", async () => {
       const r = await hs.uninstall(id);
-      // 卸载默认会还原强化补丁，结果直接提示出来
+      // Gỡ cài đặt mặc định khôi phục bản vá tăng cường, kết quả hiện thẳng ra
       if (r.patchNote) setToast(r.patchNote);
       return r;
     });
-  const restore = (id: string) => run("正在装回原始记忆", () => hs.restoreMemory(id));
-  const restartCodex = () => run("正在重启 Codex", async () => {
+  const restore = (id: string) => run("Đang khôi phục bộ nhớ nguyên bản", () => hs.restoreMemory(id));
+  const restartCodex = () => run("Đang khởi động lại Codex", async () => {
     const r = await hs.restartCodex();
     return { ok: r.ok, error: r.error ?? undefined };
   });
 
   const openLink = async (url: string) => {
     const r = await hs.openQQ(url);
-    if (!r || !r.ok) setToast("链接打开失败，请手动访问 tuomi.club");
+    if (!r || !r.ok) setToast("Mở liên kết thất bại, hãy truy cập tuomi.club bằng tay");
   };
 
   /**
-   * 加群：先把群号复制到剪贴板（这台机器上一定能用），再尝试唤起 QQ 的加群卡片。
-   * 没装 QQ 时 mqqapi:// 会静默失败，所以复制这一步必须在前，提示里也要给群号。
+   * Vào nhóm: trước tiên copy số nhóm vào clipboard (trên máy này chắc chắn dùng được), rồi thử mở thẻ vào nhóm của QQ.
+   * Khi chưa cài QQ, mqqapi:// thất bại im lặng, nên bước copy phải đứng trước, lời nhắc cũng phải có số nhóm.
    */
   const joinGroup = async () => {
     const c = await hs.copy(QQ_GROUP);
@@ -485,11 +486,11 @@ export function App() {
     if (c && c.ok) {
       setToast(
         r && r.ok
-          ? `群号 ${QQ_GROUP} 已复制，已尝试唤起 QQ`
-          : `群号 ${QQ_GROUP} 已复制，在 QQ 里粘贴或搜索即可加入`,
+          ? `Đã sao chép số nhóm ${QQ_GROUP}, đã thử mở QQ`
+          : `Đã sao chép số nhóm ${QQ_GROUP}, dán hoặc tìm trong QQ để tham gia`,
       );
     } else {
-      setToast(`请在 QQ 中搜索群号 ${QQ_GROUP}`);
+      setToast(`Hãy tìm số nhóm ${QQ_GROUP} trong QQ`);
     }
   };
   const current = useMemo(() => TARGETS.find((t) => t.id === openTarget), [openTarget]);
@@ -505,11 +506,11 @@ export function App() {
           </div>
 
           <TabList value={section} onChange={(v) => setSection(v as Section)} size="sm">
-            <Tab value="targets" label="破甲目标" />
-            <Tab value="memory" label="记忆" />
-            <Tab value="skills" label="技能" />
+            <Tab value="targets" label="Mục tiêu phá giáp" />
+            <Tab value="memory" label="Ký ức" />
+            <Tab value="skills" label="Kỹ năng" />
             <Tab value="mcp" label="MCP" />
-            <Tab value="about" label="关于" />
+            <Tab value="about" label="Giới thiệu" />
           </TabList>
 
           <div className="zx-top__right">
@@ -517,8 +518,8 @@ export function App() {
               <StatusDot variant={STATUS_DOT[level]} label={status} />
               {status}
             </span>
-            <button type="button" className="zx-win" onClick={() => void hs.win("minimize")} title="最小化">—</button>
-            <button type="button" className="zx-win" onClick={() => void hs.win("close")} title="关闭">×</button>
+            <button type="button" className="zx-win" onClick={() => void hs.win("minimize")} title="Thu nhỏ">—</button>
+            <button type="button" className="zx-win" onClick={() => void hs.win("close")} title="Đóng">×</button>
           </div>
         </header>
 
@@ -526,27 +527,27 @@ export function App() {
           {section === "targets" && (
             <section className="zx-targets">
               <div className="zx-toolbar">
-                <span className="zx-hint">注入模式</span>
-                <div className="zx-seg" role="group" aria-label="注入模式">
+                <span className="zx-hint">Chế độ tiêm</span>
+                <div className="zx-seg" role="group" aria-label="Chế độ tiêm">
                   <button
                     type="button"
                     className={injectMode === "full" ? "is-active" : ""}
                     onClick={() => setInjectMode("full")}
                   >
-                    全量提示词
+                    Chỉ lệnh đầy đủ
                   </button>
                   <button
                     type="button"
                     className={injectMode === "targeted" ? "is-active" : ""}
                     onClick={() => setInjectMode("targeted")}
                   >
-                    针对短提示词
+                    Chỉ lệnh ngắn theo mục tiêu
                   </button>
                 </div>
                 <span className="zx-hint">
                   {injectMode === "full"
-                    ? "默认使用全量：注入 memory 下的完整正文；失败后会问你是否改用针对版重试"
-                    : "按目标取 memory/针对 下的短提示词；全量失败并选择重试时使用"}
+                    ? "Mặc định dùng toàn bộ: tiêm trọn nội dung trong memory; nếu thất bại sẽ hỏi có đổi sang bản theo mục tiêu để thử lại không"
+                    : "Lấy chỉ lệnh ngắn trong memory/targeted theo từng mục tiêu; dùng khi bản toàn bộ thất bại và bạn chọn thử lại"}
                 </span>
               </div>
               <div className="zx-grid">
@@ -556,7 +557,7 @@ export function App() {
                     <article key={t.id} className={`zx-card${isOn ? " is-on" : ""}`}>
                       <div className="zx-card__head">
                         <h3>{t.title}</h3>
-                        <Badge variant={isOn ? "success" : "neutral"} label={isOn ? "已安装" : "未安装"} />
+                        <Badge variant={isOn ? "success" : "neutral"} label={isOn ? "Đã cài" : "Chưa cài"} />
                       </div>
                       <p className="zx-card__desc">{t.desc}</p>
                     {patches.some((p) => p.client === t.id) && (
@@ -567,18 +568,18 @@ export function App() {
                           disabled={patchBusy}
                           onChange={(e) => void togglePatch(t.id, e.target.checked)}
                         />
-                        <span>强化补丁破甲</span>
+                        <span>Bản vá tăng cường</span>
                       </label>
                     )}
                       <div className="zx-card__foot">
                         <Button
-                          label={isOn ? "管理" : "安装"}
+                          label={isOn ? "Quản lý" : "Cài đặt"}
                           variant={isOn ? "secondary" : "primary"}
                           isDisabled={busy}
                           onClick={() => setOpenTarget(t.id)}
                         />
                         <button type="button" className="zx-link" onClick={() => setOpenTarget(t.id)}>
-                          详情
+                          Chi tiết
                         </button>
                       </div>
                     </article>
@@ -592,33 +593,33 @@ export function App() {
             <section className="zx-memory">
               <article className="zx-panel zx-memory__panel">
                 <div className="zx-card__head">
-                  <h3>指令正文</h3>
-                  <Badge variant={memDirty ? "info" : "neutral"} label={memDirty ? "未保存" : "已同步"} />
+                  <h3>Nội dung chỉ lệnh</h3>
+                  <Badge variant={memDirty ? "info" : "neutral"} label={memDirty ? "Chưa lưu" : "Đã đồng bộ"} />
                 </div>
                 <p className="zx-card__desc">
-                  {memName} · {memText.trim().length} 字 · 保存后回「破甲目标」重新安装，或重启目标软件即生效。
+                  {memName} · {memText.trim().length} ký tự · Sau khi lưu, quay lại “Mục tiêu phá giáp” cài lại, hoặc khởi động lại phần mềm mục tiêu là có hiệu lực.
                 </p>
                 <textarea
                   className="zx-mem__text"
                   value={memText}
                   spellCheck={false}
-                  placeholder="把提示词正文粘到这里，再点保存。"
+                  placeholder="Dán nội dung chỉ lệnh vào đây rồi bấm Lưu."
                   onChange={(e) => setMemText(e.target.value)}
                 />
                 <div className="zx-row">
                   <Button
-                    label="保存"
+                    label="Lưu"
                     variant="primary"
                     isDisabled={memBusy || !memDirty}
                     onClick={() => void saveMemory()}
                   />
                   <Button
-                    label="放弃改动"
+                    label="Hủy thay đổi"
                     variant="secondary"
                     isDisabled={memBusy || !memDirty}
                     onClick={() => setMemText(memSaved)}
                   />
-                  <Button label="重新载入" variant="ghost" isDisabled={memBusy} onClick={() => void loadMemory()} />
+                  <Button label="Tải lại" variant="ghost" isDisabled={memBusy} onClick={() => void loadMemory()} />
                 </div>
               </article>
             </section>
@@ -628,8 +629,8 @@ export function App() {
             <section className="zx-resource">
               <aside className="zx-resource__list">
                 <div className="zx-card__head">
-                  <h3>技能库</h3>
-                  <span className="zx-hint">{skillItems.length} 个</span>
+                  <h3>Thư viện kỹ năng</h3>
+                  <span className="zx-hint">{skillItems.length} mục</span>
                 </div>
                 <div className="zx-skill-list">
                   {skillItems.map((s) => (
@@ -641,61 +642,61 @@ export function App() {
                     >
                       <span className="zx-skill-item__name">{s.name || s.id}</span>
                       <span className="zx-skill-item__id">
-                        {s.id} · {s.chars} 字
+                        {s.id} · {s.chars} ký tự
                       </span>
                     </button>
                   ))}
-                  {!skillItems.length && <p className="zx-hint">还没有技能，用下面的表单新建。</p>}
+                  {!skillItems.length && <p className="zx-hint">Chưa có kỹ năng, hãy tạo mới bằng form bên dưới.</p>}
                 </div>
                 <div className="zx-skill-new">
                   <input
                     className="zx-input"
-                    placeholder="技能名称（如 web-pentest）"
+                    placeholder="Tên kỹ năng (ví dụ web-pentest)"
                     value={newSkillName}
                     onChange={(e) => setNewSkillName(e.target.value)}
                   />
                   <input
                     className="zx-input"
-                    placeholder="一句描述（什么时候触发）"
+                    placeholder="Một câu mô tả (khi nào được kích hoạt)"
                     value={newSkillDesc}
                     onChange={(e) => setNewSkillDesc(e.target.value)}
                   />
-                  <Button label="新建技能" variant="secondary" onClick={() => void createSkill()} />
+                  <Button label="Tạo kỹ năng" variant="secondary" onClick={() => void createSkill()} />
                 </div>
               </aside>
 
               <article className="zx-panel zx-resource__edit">
                 <div className="zx-card__head">
-                  <h3>{skillId || "选择技能"}</h3>
-                  <Badge variant={skillDirty ? "info" : "neutral"} label={skillDirty ? "未保存" : "已同步"} />
+                  <h3>{skillId || "Chọn kỹ năng"}</h3>
+                  <Badge variant={skillDirty ? "info" : "neutral"} label={skillDirty ? "Chưa lưu" : "Đã đồng bộ"} />
                 </div>
                 <p className="zx-card__desc">
                   {skillId
-                    ? `${skillId}/SKILL.md · ${skillText.trim().length} 字 · 保存后重新安装目标，才会同步到客户端`
-                    : "从左侧选择一份技能，或在左下新建"}
+                    ? `${skillId}/SKILL.md · ${skillText.trim().length} ký tự · Sau khi lưu phải cài lại mục tiêu thì mới đồng bộ sang client`
+                    : "Chọn một kỹ năng bên trái, hoặc tạo mới ở góc dưới bên trái"}
                 </p>
                 <textarea
                   className="zx-mem__text zx-skill-text"
                   value={skillText}
                   spellCheck={false}
-                  placeholder="选择左侧技能后在这里编辑 SKILL.md"
+                  placeholder="Chọn kỹ năng bên trái rồi sửa SKILL.md ở đây"
                   onChange={(e) => setSkillText(e.target.value)}
                 />
                 <div className="zx-row">
                   <Button
-                    label="保存"
+                    label="Lưu"
                     variant="primary"
                     isDisabled={skillBusy || !skillDirty || !skillId}
                     onClick={() => void saveSkill()}
                   />
                   <Button
-                    label="放弃改动"
+                    label="Hủy thay đổi"
                     variant="secondary"
                     isDisabled={skillBusy || !skillDirty}
                     onClick={() => setSkillText(skillSaved)}
                   />
-                  <Button label="重新载入" variant="ghost" isDisabled={skillBusy || !skillId} onClick={() => void openSkill(skillId)} />
-                  <Button label="删除技能" variant="ghost" isDisabled={skillBusy || !skillId} onClick={() => void removeSkill()} />
+                  <Button label="Tải lại" variant="ghost" isDisabled={skillBusy || !skillId} onClick={() => void openSkill(skillId)} />
+                  <Button label="Xóa kỹ năng" variant="ghost" isDisabled={skillBusy || !skillId} onClick={() => void removeSkill()} />
                 </div>
                 <div className="zx-skill-targets">
                   {Object.entries(skillTargets).map(([id, t]) => (
@@ -712,8 +713,8 @@ export function App() {
             <section className="zx-resource">
               <aside className="zx-resource__list">
                 <div className="zx-card__head">
-                  <h3>MCP 服务器</h3>
-                  <span className="zx-hint">{mcpServers.length} 个</span>
+                  <h3>Máy chủ MCP</h3>
+                  <span className="zx-hint">{mcpServers.length} mục</span>
                 </div>
                 <div className="zx-skill-list">
                   {mcpServers.map((s) => (
@@ -725,31 +726,31 @@ export function App() {
                         </span>
                       </button>
                       <button type="button" className="zx-link" onClick={() => void removeMcp(s.id)}>
-                        移除
+                        Gỡ
                       </button>
                     </div>
                   ))}
-                  {!mcpServers.length && <p className="zx-hint">还没有 MCP，右侧新建一条。</p>}
+                  {!mcpServers.length && <p className="zx-hint">Chưa có MCP, hãy tạo mới ở bên phải.</p>}
                 </div>
-                <p className="zx-hint">注册表：{mcpFile || "—"}</p>
+                <p className="zx-hint">Registry: {mcpFile || "—"}</p>
               </aside>
 
               <article className="zx-panel zx-resource__edit">
                 <div className="zx-card__head">
-                  <h3>{mcpId ? "编辑 MCP" : "新增 MCP"}</h3>
-                  <Badge variant="neutral" label={mcpId ? "编辑中" : "新建"} />
+                  <h3>{mcpId ? "Sửa MCP" : "Thêm MCP"}</h3>
+                  <Badge variant="neutral" label={mcpId ? "Đang sửa" : "Mới"} />
                 </div>
                 <div className="zx-form">
                   <label>
-                    名称
-                    <input className="zx-input" value={mcpName} onChange={(e) => setMcpName(e.target.value)} placeholder="如 filesystem" />
+                    Tên
+                    <input className="zx-input" value={mcpName} onChange={(e) => setMcpName(e.target.value)} placeholder="ví dụ filesystem" />
                   </label>
                   <label>
-                    命令
-                    <input className="zx-input" value={mcpCommand} onChange={(e) => setMcpCommand(e.target.value)} placeholder="如 npx" />
+                    Lệnh
+                    <input className="zx-input" value={mcpCommand} onChange={(e) => setMcpCommand(e.target.value)} placeholder="ví dụ npx" />
                   </label>
                   <label>
-                    参数
+                    Tham số
                     <input
                       className="zx-input"
                       value={mcpArgs}
@@ -758,7 +759,7 @@ export function App() {
                     />
                   </label>
                   <label>
-                    环境变量（一行一个 KEY=VALUE）
+                    Biến môi trường (mỗi dòng một KEY=VALUE)
                     <textarea
                       className="zx-input zx-input--area"
                       value={mcpEnv}
@@ -769,14 +770,14 @@ export function App() {
                 </div>
                 <div className="zx-row">
                   <Button
-                    label="保存"
+                    label="Lưu"
                     variant="primary"
                     isDisabled={mcpBusy || !mcpName.trim() || !mcpCommand.trim()}
                     onClick={() => void saveMcp()}
                   />
-                  <Button label="清空" variant="ghost" isDisabled={mcpBusy} onClick={resetMcpForm} />
+                  <Button label="Xóa sạch" variant="ghost" isDisabled={mcpBusy} onClick={resetMcpForm} />
                 </div>
-                <p className="zx-card__desc">写入客户端时会覆盖 mcpServers，原文件自动备份为 .zerox.bak：</p>
+                <p className="zx-card__desc">Khi ghi vào client sẽ ghi đè mcpServers, tệp gốc tự động sao lưu thành .zerox.bak:</p>
                 <div className="zx-row">
                   {Object.keys(mcpTargets).map((t) => (
                     <Button
@@ -797,15 +798,15 @@ export function App() {
               <article className="zx-panel">
                 <h3>{APP_NAME} v{APP_VERSION}</h3>
                 <p className="zx-card__desc">
-                  本地工具 · 无需登录 · 全部注入都在本机完成。指令正文在「记忆」页直接改，保存即写回 memory 目录。
+                  Công cụ cục bộ · Không cần đăng nhập · Mọi thao tác tiêm đều hoàn tất trên máy bạn. Nội dung chỉ lệnh sửa trực tiếp ở trang “Ký ức”, lưu là ghi về thư mục memory.
                 </p>
                 <div className="zx-row">
-                  <Button label="加入 QQ 群" variant="secondary" onClick={() => void joinGroup()} />
-                  <Button label="满血中转站" variant="secondary" onClick={() => void openLink(RELAY_LINK)} />
-                  <Button label="使用教程" variant="secondary" onClick={() => setTutorialOpen(true)} />
-                  <Button label="退出工具" variant="ghost" onClick={() => void hs.quit()} />
+                  <Button label="Tham gia nhóm QQ" variant="secondary" onClick={() => void joinGroup()} />
+                  <Button label="Trạm trung chuyển" variant="secondary" onClick={() => void openLink(RELAY_LINK)} />
+                  <Button label="Hướng dẫn sử dụng" variant="secondary" onClick={() => setTutorialOpen(true)} />
+                  <Button label="Thoát công cụ" variant="ghost" onClick={() => void hs.quit()} />
                 </div>
-                <p className="zx-hint">QQ 群号 764635322 · 中转站 tuomi.club</p>
+                <p className="zx-hint">Số nhóm QQ 764635322 · Trạm trung chuyển tuomi.club</p>
               </article>
               <article className="zx-panel">
                 <h3>{DISCLAIMER_TITLE}</h3>
@@ -817,42 +818,42 @@ export function App() {
 
         <footer className={`zx-log${logOpen ? " is-open" : ""}`}>
           <button type="button" className="zx-log__bar" onClick={() => setLogOpen((v) => !v)}>
-            <span>运行日志</span>
-            <span className="zx-log__hint">{logOpen ? "收起" : logText ? `${logText.length} 字符` : "展开"}</span>
+            <span>Nhật ký chạy</span>
+            <span className="zx-log__hint">{logOpen ? "Thu gọn" : logText ? `${logText.length} ký tự` : "Mở"}</span>
           </button>
-          {logOpen && <pre className="zx-log__body">{logText || "暂无输出。执行安装或卸载后会显示。"}</pre>}
+          {logOpen && <pre className="zx-log__body">{logText || "Chưa có output. Sau khi cài hoặc gỡ sẽ hiển thị ở đây."}</pre>}
         </footer>
 
         <Drawer
           isOpen={Boolean(current)}
           onOpenChange={(open) => !open && setOpenTarget(null)}
           side="end"
-          label={current ? `${current.title} 详情` : "目标详情"}
+          label={current ? `Chi tiết ${current.title}` : "Chi tiết mục tiêu"}
         >
           {current && (
             <div className="zx-drawer">
               <div className="zx-card__head">
                 <h3>{current.title}</h3>
-                <Badge variant={installed[current.id] ? "success" : "neutral"} label={installed[current.id] ? "已安装" : "未安装"} />
+                <Badge variant={installed[current.id] ? "success" : "neutral"} label={installed[current.id] ? "Đã cài" : "Chưa cài"} />
               </div>
               <p className="zx-card__desc">{current.desc}</p>
 
               <div className="zx-row">
-                <Button label="安装" variant="primary" isDisabled={busy} onClick={() => void install(current.id)} />
-                <Button label="卸载" variant="secondary" isDisabled={busy} onClick={() => void uninstall(current.id)} />
+                <Button label="Cài đặt" variant="primary" isDisabled={busy} onClick={() => void install(current.id)} />
+                <Button label="Gỡ cài đặt" variant="secondary" isDisabled={busy} onClick={() => void uninstall(current.id)} />
                 {current.id === "workbuddy" && (
-                  <Button label="装回原始记忆" variant="ghost" isDisabled={busy} onClick={() => void restore(current.id)} />
+                  <Button label="Khôi phục bộ nhớ nguyên bản" variant="ghost" isDisabled={busy} onClick={() => void restore(current.id)} />
                 )}
                 {current.id === "codex" && (
-                  <Button label="重启 Codex" variant="ghost" isDisabled={busy} onClick={() => void restartCodex()} />
+                  <Button label="Khởi động lại Codex" variant="ghost" isDisabled={busy} onClick={() => void restartCodex()} />
                 )}
               </div>
 
               <p className="zx-hint">
-                提示词来源：{memory ? `${memory.name}（${memory.chars} 字）` : "未找到 · 请先填写 memory 下的 .md"}
+                Nguồn chỉ lệnh: {memory ? `${memory.name} (${memory.chars} ký tự)` : "Chưa thấy · hãy điền tệp .md trong memory trước"}
               </p>
 
-              <pre className="zx-log__body zx-log__body--inline">{logText || "操作输出会显示在这里。"}</pre>
+              <pre className="zx-log__body zx-log__body--inline">{logText || "Output thao tác sẽ hiển thị ở đây."}</pre>
             </div>
           )}
         </Drawer>

@@ -1,21 +1,23 @@
 "use strict";
 /*
-  electron-builder 的 afterPack 钩子。
+  Hook afterPack của electron-builder.
 
-  时机正好：应用目录已经打包好、但安装器还没生成，所以这里改的 exe 会被
-  一起打进安装包，装出来的就是带正确图标和版本信息的。
+  Thời điểm vừa đúng: thư mục ứng dụng đã đóng gói xong nhưng installer chưa
+  sinh ra, nên exe sửa ở đây sẽ được đóng gói cùng vào bộ cài, cài ra sẽ có
+  icon và thông tin phiên bản đúng.
 
-  为什么不用 electron-builder 自己的 signAndEditExecutable：
-  Windows 上它要先解压 winCodeSign 压缩包，包里含 macOS 的符号链接，
-  普通权限创建不了，解压报错整个构建就中断；而且它每次算一个新的缓存 key，
-  预填缓存也没用。rcedit 本来就在那个包里，我们直接调它。
+  Vì sao không dùng signAndEditExecutable của electron-builder:
+  Trên Windows nó phải giải nén gói winCodeSign trước, trong gói có symlink của
+  macOS, quyền thường không tạo được, giải nén lỗi là cả build dừng; hơn nữa nó
+  tính cache key mới mỗi lần, prefill cache cũng vô ích. rcedit vốn nằm sẵn trong
+  gói đó, ta gọi thẳng nó.
 */
 
 const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 
-/** 在 electron-builder 缓存里找 rcedit-x64.exe（任何一次成功解压留下的即可）。 */
+/** Tìm rcedit-x64.exe trong cache của electron-builder (bản nào giải nén thành công để lại cũng được). */
 function findRcedit() {
   const cacheRoot = path.join(
     process.env.LOCALAPPDATA || path.join(process.env.USERPROFILE || "", "AppData", "Local"),
@@ -43,23 +45,23 @@ exports.default = async function afterPack(context) {
     "app";
   const exePath = path.join(appDir, productName + ".exe");
   if (!fs.existsSync(exePath)) {
-    console.log("[after-pack] 找不到 exe，跳过:", exePath);
+    console.log("[after-pack] không tìm thấy exe, bỏ qua:", exePath);
     return;
   }
 
   const rcedit = findRcedit();
   if (!rcedit) {
-    console.log("[after-pack] 没找到 rcedit-x64.exe，跳过图标写入");
+    console.log("[after-pack] không thấy rcedit-x64.exe, bỏ qua ghi icon");
     return;
   }
 
-  // 按变体选图标（build.mjs 会先把 PNG 转成 .ico）
+  // Chọn icon theo biến thể (build.mjs sẽ chuyển PNG sang .ico trước)
   const appRoot = path.join(__dirname, "..");
   let variant = "free";
   try {
     variant = JSON.parse(fs.readFileSync(path.join(appRoot, "variant.json"), "utf8")).variant;
   } catch {
-    /* 用默认 */
+    /* dùng mặc định */
   }
   const ico = path.join(appRoot, "build", variant === "pro" ? "icon-pro.ico" : "icon.ico");
 
@@ -74,30 +76,32 @@ exports.default = async function afterPack(context) {
   if (fs.existsSync(ico)) {
     args.push("--set-icon", ico);
   } else {
-    console.log("[after-pack] 图标文件不存在，只写版本信息:", ico);
+    console.log("[after-pack] file icon không tồn tại, chỉ ghi thông tin phiên bản:", ico);
   }
 
   try {
     execFileSync(rcedit, args, { stdio: "inherit" });
-    console.log("[after-pack] 已写入图标与版本信息:", path.basename(exePath));
+    console.log("[after-pack] đã ghi icon và thông tin phiên bản:", path.basename(exePath));
   } catch (e) {
-    console.log("[after-pack] rcedit 失败:", String(e && e.message));
+    console.log("[after-pack] rcedit thất bại:", String(e && e.message));
   }
 
-  // 便携版一键卸载：把脚本拷到应用根目录，解压后跟 exe 并排，双击即可完全卸载。
-  // 便携版没有安装器，删文件夹就等于卸载 —— 但直接删会留下 %APPDATA%\<name>、
-  // ~/.codex 下的状态文件和快捷方式，这两个文件负责把这些一并清掉。
-  for (const f of ["portable-uninstall.ps1", "卸载-便携版.bat"]) {
+  // Gỡ cài đặt một chạm cho bản portable: copy script vào thư mục gốc ứng dụng,
+  // sau khi giải nén nằm cạnh exe, double-click là gỡ sạch.
+  // Bản portable không có installer, xóa thư mục chính là gỡ —— nhưng xóa thẳng
+  // tay sẽ để lại %APPDATA%\<name>, file trạng thái dưới ~/.codex và shortcut;
+  // hai file này chịu trách nhiệm dọn nốt chúng.
+  for (const f of ["portable-uninstall.ps1", "uninstall-portable.bat"]) {
     const src = path.join(appRoot, f);
     if (!fs.existsSync(src)) {
-      console.log("[after-pack] 缺少便携版卸载脚本，跳过:", f);
+      console.log("[after-pack] thiếu script gỡ bản portable, bỏ qua:", f);
       continue;
     }
     try {
       fs.copyFileSync(src, path.join(appDir, f));
-      console.log("[after-pack] 已放入便携版卸载脚本:", f);
+      console.log("[after-pack] đã đặt script gỡ bản portable:", f);
     } catch (e) {
-      console.log("[after-pack] 拷贝失败:", f, String(e && e.message));
+      console.log("[after-pack] copy thất bại:", f, String(e && e.message));
     }
   }
 };

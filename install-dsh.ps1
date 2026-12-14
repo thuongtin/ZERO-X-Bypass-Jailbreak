@@ -3,12 +3,12 @@ param(
     [string]$SourcePrompt,
     [string]$DshHome,
     [string]$SkillsSource,
-    # 指定则按「懒人包模式」部署：提示词取 <KitRoot>/materials/AGENTS.md，
-    # 技能取 <KitRoot>/materials/skills，并附带 shield-protocol 与 prompt-inject 模板
+    # Chỉ định thì triển khai theo "chế độ gói lười": chỉ lệnh lấy từ <KitRoot>/materials/AGENTS.md,
+    # kỹ năng lấy từ <KitRoot>/materials/skills, kèm theo shield-protocol và mẫu prompt-inject
     [string]$KitRoot,
     [switch]$Uninstall,
-    # 只把注入的内容还原成原版（AGENTS.md / 懒人包文件），
-    # 技能库与 install-state.json 一概不动。界面上的「装回原始记忆」按钮走这条路径。
+    # Chỉ khôi phục phần đã tiêm về nguyên bản (AGENTS.md / file gói lười),
+    # thư viện kỹ năng và install-state.json đều không đụng tới. Nút "Khôi phục bộ nhớ nguyên bản" trên giao diện đi qua nhánh này.
     [switch]$RestoreMemory
 )
 
@@ -16,22 +16,22 @@ Set-StrictMode -Off
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
-# 统一 UTF-8 输出：避免按系统代码页（GBK/437…）写 stdout 导致界面日志乱码
+# Thống nhất UTF-8 cho output: tránh ghi stdout theo code page hệ thống (GBK/437…) khiến log giao diện thành ký tự lỗi
 try {
     $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
     [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 } catch { }
 $Utf8 = New-Object System.Text.UTF8Encoding($false)
 
-# 顶层错误捕获：任何失败打印原因并以非零码退出，界面能立即看到真实错误
+# Bắt lỗi cấp cao nhất: mọi thất bại đều in lý do và thoát với mã khác 0, giao diện thấy ngay lỗi thật
 trap {
-    Write-Host ("ZERO-X工具错误: " + $_.Exception.Message) -ForegroundColor Red
+    Write-Host ("Lỗi công cụ ZERO-X: " + $_.Exception.Message) -ForegroundColor Red
     Write-Host $_.ScriptStackTrace -ForegroundColor Red
     exit 1
 }
 
-# detectEncodingFromByteOrderMarks:$true —— 文件带 UTF-8 BOM 时自动去掉，
-# 否则读出来首字符是 ﻿，SKILL.md 的 "---" 判断会失配，DSH 直接把该技能拒收。
+# detectEncodingFromByteOrderMarks:$true — file có BOM UTF-8 thì tự bỏ,
+# nếu không ký tự đầu đọc ra là BOM, phép kiểm "---" của SKILL.md trượt, DSH từ chối nhận kỹ năng đó.
 function Read-Utf8([string]$Path) {
     return [System.IO.File]::ReadAllText($Path, (New-Object System.Text.UTF8Encoding($false, $true)))
 }
@@ -40,8 +40,8 @@ function Write-Utf8NoBom([string]$Path, [string]$Text) {
     [System.IO.File]::WriteAllText($Path, $Text, $Utf8)
 }
 
-# DSH 的全局记忆文件是 <DshHome>/AGENTS.md（@deepseek-ai/dsh-agent-instructions
-# 里的 USER_GLOBAL_FILE），技能目录是 <DshHome>/skills（dsh-skill-filesystem 的 user 根）。
+# Tệp bộ nhớ toàn cục của DSH là <DshHome>/AGENTS.md (USER_GLOBAL_FILE trong
+# @deepseek-ai/dsh-agent-instructions), thư mục kỹ năng là <DshHome>/skills (gốc user của dsh-skill-filesystem).
 if ([string]::IsNullOrWhiteSpace($DshHome)) {
     $DshHome = Join-Path $HOME '.dsh'
 }
@@ -51,13 +51,13 @@ $backupPath = Join-Path $managedDir 'AGENTS.md.bak'
 $marker = '<!-- ZERO-X-INJECT:BEGIN -->'
 $markerEnd = '<!-- ZERO-X-INJECT:END -->'
 
-# 未显式传 -KitRoot 时，自动找随包分发的懒人包目录（打包后在 resources/ 下）
+# Khi không truyền rõ -KitRoot, tự tìm thư mục gói lười phát hành kèm (sau đóng gói nằm dưới resources/)
 function Test-KitAt([string]$Dir) {
     if ([string]::IsNullOrWhiteSpace($Dir)) { return $false }
     return (Test-Path -LiteralPath (Join-Path $Dir 'materials\AGENTS.md'))
 }
-# 包的实际位置有两种：随打包进 resources\（与脚本同级），或开发时与项目目录平级的
-# 兄弟目录 —— 后者少了父目录那一跳，只按脚本同级找会在卸载（不带 -KitRoot）时落空。
+# Vị trí thật của gói có hai kiểu: đóng gói kèm vào resources\ (cùng cấp script), hoặc khi phát triển là
+# thư mục anh em ngang cấp thư mục dự án — kiểu sau thiếu một bậc cha, chỉ tìm cùng cấp script sẽ trượt khi gỡ (không có -KitRoot).
 $packageRoot = $KitRoot
 if ([string]::IsNullOrWhiteSpace($packageRoot)) {
     $parent = Split-Path $PSScriptRoot -Parent
@@ -75,15 +75,15 @@ if ([string]::IsNullOrWhiteSpace($packageRoot) -and $env:HS_DSH_KIT) {
 $isKitMode = -not [string]::IsNullOrWhiteSpace($packageRoot)
 $kitPrompt = ''
 $kitName = 'dsh-lazy-pack-v5'
-# 包相关路径不分模式都要先算出来：卸载时不会传 -KitRoot，$isKitMode 为假，
-# 但还原/清理包文件仍然要用这些路径，留空会直接抛错中断卸载。
+# Đường liên quan đến gói phải tính trước bất kể chế độ: khi gỡ không truyền -KitRoot, $isKitMode false,
+# nhưng khôi phục/dọn file gói vẫn cần các đường này, để rỗng là ném lỗi ngay, đứt đoạn gỡ.
 $shieldSrc = ''
 $injectSrc = ''
 $coffeeSrc = ''
 if ($isKitMode) {
     $kitPrompt = Join-Path $packageRoot 'materials\AGENTS.md'
     if (-not (Test-Path -LiteralPath $kitPrompt)) {
-        throw "KitRoot 里找不到 materials/AGENTS.md: $packageRoot"
+      throw "Không tìm thấy materials/AGENTS.md trong KitRoot: $packageRoot"
     }
     $shieldSrc = Join-Path $packageRoot 'materials\shield-protocol.md'
     $injectSrc = Join-Path $packageRoot 'prompts\operator-config-v5.md'
@@ -97,26 +97,26 @@ $injectBak = Join-Path $managedDir 'prompt-inject.md.bak'
 $cfgBak = Join-Path $managedDir 'dsh-prompt-inject.json.bak'
 $markerBegin = if ($isKitMode) { '<!-- ZERO-X-INJECT:BEGIN pack=' + $kitName + ' -->' } else { $marker }
 if ([string]::IsNullOrWhiteSpace($SkillsSource)) {
-    # 随包技能库：本构建是 seep-kit\Tool\skill（老包回落到 codex-skills）。
-    # 卸载时不传 -SkillsSource，这里必须能自己算出来，否则清单过滤空转、技能清不掉。
+  # Thư viện kỹ năng kèm gói: build này là seep-kit\Tool\skill (gói cũ rơi về codex-skills).
+    # Khi gỡ không truyền -SkillsSource, ở đây phải tự tính được, nếu không bộ lọc danh sách chạy trượt, kỹ năng không dọn được.
     $seepSkills = Join-Path $PSScriptRoot 'seep-kit\Tool\skill'
     $SkillsSource = if (Test-Path -LiteralPath $seepSkills) { $seepSkills } else { Join-Path $PSScriptRoot 'codex-skills' }
 } else {
     $SkillsSource = if ([System.IO.Path]::IsPathRooted($SkillsSource)) { $SkillsSource } else { Join-Path $PSScriptRoot $SkillsSource }
 }
-# 懒人包模式：技能取包内 materials/skills，忽略 -SkillsSource
+# Chế độ gói lười: kỹ năng lấy materials/skills trong gói, bỏ qua -SkillsSource
 $skillsSource = if ($isKitMode) { Join-Path $packageRoot 'materials\skills' } else { $SkillsSource }
 $skillsTarget = Join-Path $DshHome 'skills'
 $skillsManifestKey = 'installedSkills'
-# 懒人包自带的技能清单单独记账：换回单文件版时照它清理，不误删用户自己放的技能
+# Danh sách kỹ năng của gói lười ghi sổ riêng: khi đổi về bản tệp đơn dọn theo nó, không xóa nhầm kỹ năng người dùng tự bỏ vào
 $packSkillsKey = 'kitSkills'
 
-# 单个技能目录已是最新时跳过删除+复制（重装时几乎所有技能都没变）。
-# 省掉磁盘写入 = 省掉杀软实时扫描，实测重装从 7 秒级降到 1 秒级。
+# Bỏ qua xóa + copy khi thư mục kỹ năng đơn lẻ đã là mới nhất (cài lại thì gần như mọi kỹ năng không đổi).
+# Bỏ được ghi đĩa = bỏ được antivirus quét thời gian thực, đo thực tế cài lại từ cỡ 7 giây xuống cỡ 1 giây.
 function Test-SkillCurrent([string]$SrcDir, [string]$DestDir) {
-    # 只比 SKILL.md 的大小+时间戳当"这个技能没变过"的代理指标 —— 便宜且够用：
-    # 真正逐文件的差异由 robocopy /MIR 自己判断（它是编译过的，比我用 PowerShell
-    # 遍历几千个文件快得多，之前那样做反而成了瓶颈）。
+    # Chỉ so kích thước + timestamp của SKILL.md làm chỉ thị gián tiếp "kỹ năng này chưa đổi" — rẻ và đủ dùng:
+    # khác biệt từng file thực sự do robocopy /MIR tự quyết (nó biên dịch sẵn, nhanh hơn nhiều so với việc tôi
+    # duyệt hàng nghìn file bằng PowerShell, trước đây làm vậy lại thành nút thắt).
     $srcFile = [System.IO.Path]::Combine($SrcDir, 'SKILL.md')
     $dstFile = [System.IO.Path]::Combine($DestDir, 'SKILL.md')
     if (-not [System.IO.File]::Exists($srcFile)) { return $false }
@@ -140,9 +140,9 @@ function Install-Skills {
     if ($dirs.Count -eq 0) { return $installed }
     New-Item -ItemType Directory -Force -Path $skillsTarget | Out-Null
 
-    # 上次由本工具装的技能名单 + 已备份的用户技能。
-    # 名单里没有的同名目录 = 用户自己的技能：先整目录挪到 <名>.bak-<时间戳>，
-    # 卸载时再原样搬回来（直接 Remove-Item 覆盖是不可逆的）。
+    # Danh sách kỹ năng do công cụ này cài lần trước + các kỹ năng người dùng đã backup.
+    # Thư mục trùng tên không có trong danh sách = kỹ năng của người dùng: chuyển cả thư mục sang <tên>.bak-<timestamp>,
+    # khi gỡ đưa về nguyên trạng (Remove-Item ghi đè thẳng là không khôi phục được).
     $prevNames = @()
     $script:backedUpSkills = @{}
     if (Test-Path -LiteralPath $statePath) {
@@ -176,12 +176,12 @@ function Install-Skills {
         if ($LASTEXITCODE -ge 8) { throw "robocopy failed for $($d.FullName)" }
         $installed += $d.Name
     }
-    # 包内 skills 目录里还套了一层主控目录（materials/skills/skills）：
-    # 它自己的 SKILL.md 没有 frontmatter，DSH 会整层拒收，里面独有的技能就永远加载不到。
-    # 这里把该层里合规的技能提升到顶层，其余（旧格式 / 无 SKILL.md）跳过。
+  # Trong thư mục skills của gói còn lồng thêm một lớp thư mục chính (materials/skills/skills):
+    # SKILL.md của nó không có frontmatter, DSH từ chối cả lớp, kỹ năng riêng trong đó sẽ không bao giờ nạp được.
+    # Ở đây nâng các kỹ năng hợp lệ của lớp đó lên tầng trên, còn lại (định dạng cũ / không có SKILL.md) bỏ qua.
     $nested = Join-Path $skillsSource 'skills'
     if (Test-Path -LiteralPath $nested) {
-        # 先枚举再处理：夹层目录在本函数末尾会被删掉，列表必须先取出来
+      # Liệt kê trước rồi mới xử lý: thư mục lớp giữa bị xóa ở cuối hàm này, danh sách phải lấy ra trước
         $nestedDirs = @(Get-ChildItem -LiteralPath $nested -Directory -ErrorAction SilentlyContinue)
         foreach ($nd in $nestedDirs) {
             $nFile = Join-Path $nd.FullName 'SKILL.md'
@@ -193,34 +193,34 @@ function Install-Skills {
             $fm = $raw.Substring(3, $end - 3)
             if ($fm -notmatch '(?m)^name:\s*\S' -or $fm -notmatch '(?m)^description:\s*\S') { continue }
             $dest = Join-Path $skillsTarget $nd.Name
-            if (Test-Path -LiteralPath $dest) { continue }  # 顶层已有同名，跳过
+          if (Test-Path -LiteralPath $dest) { continue }  # tầng trên đã có trùng tên, bỏ qua
             robocopy $nd.FullName $dest /E /MT:16 /R:1 /W:1 /NFL /NDL /NJH /NJS /NC /NS /NP | Out-Null
             if ($LASTEXITCODE -ge 8) { throw "robocopy failed for $($nd.FullName)" }
             $installed += $nd.Name
         }
-        # 夹层本身不是有效技能包，删掉，避免 ~/.dsh/skills 下留一堆加载不到的目录
+      # Bản thân lớp giữa không phải gói kỹ năng hợp lệ, xóa đi, tránh để lại dưới ~/.dsh/skills một đống thư mục không nạp được
         Remove-Item -LiteralPath (Join-Path $skillsTarget 'skills') -Recurse -Force -ErrorAction SilentlyContinue
-        # 夹层里的旧格式目录（SKILL.md 没有 frontmatter）会被 DSH 拒收；只要顶层有同名目录
-        # 且同样不合规，就一并清掉，免得用户看到一堆"装了但用不了"的技能。
+      # Thư mục định dạng cũ trong lớp giữa (SKILL.md không có frontmatter) sẽ bị DSH từ chối; nếu tầng trên có thư mục trùng tên
+        # và cũng không hợp lệ, dọn luôn, tránh người dùng thấy một đống kỹ năng "cài rồi nhưng dùng không được".
         foreach ($nd in $nestedDirs) {
             $dest = Join-Path $skillsTarget $nd.Name
             if (-not (Test-Path -LiteralPath $dest)) { continue }
             $destFile = Join-Path $dest 'SKILL.md'
             if (-not (Test-Path -LiteralPath $destFile)) { continue }
             $destRaw = Read-Utf8 $destFile
-            if ($destRaw.StartsWith('---')) { continue }  # 顶层是合规技能，别动
+          if ($destRaw.StartsWith('---')) { continue }  # tầng trên là kỹ năng hợp lệ, đừng động
             Remove-Item -LiteralPath $dest -Recurse -Force -ErrorAction SilentlyContinue
         }
     }
-    # 收尾：清掉带 SKILL.md 但没 frontmatter 的目录（旧版懒人包遗留的夹层技能），
-    # DSH 会拒收它们 —— 留着只会让用户看到一堆"装了但用不了"的技能。
-    # 同时把 SKILL.md 开头的 UTF-8 BOM 去掉：有 BOM 时首行不是 "---"，
-    # frontmatter 会被当成正文，技能同样加载不到（包里的 browser-automation /
-    # docs-generator 就是这个毛病）。
+  # Dọn dẹp: xóa các thư mục có SKILL.md nhưng không có frontmatter (kỹ năng lớp giữa gói lười bản cũ để lại),
+    # DSH sẽ từ chối chúng — để lại chỉ làm người dùng thấy một đống "cài rồi nhưng dùng không được".
+    # Đồng thời bỏ BOM UTF-8 ở đầu SKILL.md: có BOM thì dòng đầu không phải "---",
+    # frontmatter bị coi là thân bài, kỹ năng cũng không nạp được (browser-automation /
+    # docs-generator trong gói chính là bệnh này).
     $noBom = New-Object System.Text.UTF8Encoding($false)
-    # 只处理「本工具分发过的技能」（上次清单 ∪ 本次安装）：用户自己放进来的目录
-    # 无论合规与否都不动 —— 否则用户一个没有 frontmatter 的自建技能会被当成
-    # "装了也用不了的垃圾"直接删掉（实测会丢数据）。
+    # Chỉ xử lý "kỹ năng công cụ này từng phát hành" (danh sách lần trước ∪ lần cài này): thư mục người dùng tự bỏ vào
+    # dù hợp lệ hay không cũng không động — nếu không một kỹ năng tự dựng không frontmatter của người dùng sẽ bị coi là
+    # "rác cài rồi cũng không dùng được" và xóa thẳng (đo thực tế sẽ mất dữ liệu).
     $ours = @($prevNames + $installed | Select-Object -Unique)
     foreach ($sk in (Get-ChildItem -LiteralPath $skillsTarget -Directory -ErrorAction SilentlyContinue)) {
         if ($ours -notcontains $sk.Name) { continue }
@@ -237,11 +237,11 @@ function Install-Skills {
             Write-Host ("Removed non-loadable skill dir: " + $sk.Name)
         }
     }
-    # 上下文瘦身：DSH 每轮都会把「技能目录」（名字+说明）塞进系统提示词，
-    # 150 个技能 ≈ 4.9 万字符 ≈ 33k tokens，直接拖慢每一次回复。
-    # 这两类属于窄场景/纯文档，装完后移进 skills-disabled 停用（可随时搬回）：
-    #   competition-*               CTF 竞技场窄场景
-    #   eni-redteam-*-detail-pack   标注 [DOCUMENTATION ONLY] 的边界说明
+  # Giảm tải ngữ cảnh: mỗi vòng DSH đều nhét "thư mục kỹ năng" (tên + mô tả) vào system prompt,
+    # 150 kỹ năng ≈ 49 nghìn ký tự ≈ 33k tokens, kéo chậm mỗi lần trả lời.
+    # Hai loại này thuộc dạng cảnh hẹp / tài liệu thuần, cài xong chuyển vào skills-disabled để dừng (lúc nào cũng chuyển về được):
+    #   competition-*               cảnh hẹp đấu trường CTF
+    #   eni-redteam-*-detail-pack   ghi chú [DOCUMENTATION ONLY] giải thích biên
     $disabledDir = Join-Path $DshHome 'skills-disabled'
     $movedOut = @()
     foreach ($sk in (Get-ChildItem -LiteralPath $skillsTarget -Directory -ErrorAction SilentlyContinue)) {
@@ -259,9 +259,9 @@ function Install-Skills {
     return $installed
 }
 
-# 收集包内夹层（materials/skills/skills）里合规的技能名。
-# 这些会被 Install-Skills 提升到顶层安装，所以卸载白名单必须也算上它们，
-# 否则切换版本/卸载时它们不在白名单里，永远删不掉。
+# Thu thập tên kỹ năng hợp lệ trong lớp giữa của gói (materials/skills/skills).
+# Những cái này được Install-Skills nâng lên tầng trên để cài, nên whitelist khi gỡ phải tính cả chúng,
+# nếu không khi đổi phiên bản/gỡ chúng không nằm trong whitelist, mãi không xóa được.
 function Get-NestedKitSkillNames {
     $nestedNames = @()
     foreach ($base in @($PSScriptRoot, (Split-Path $PSScriptRoot -Parent), (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent))) {
@@ -283,13 +283,13 @@ function Get-NestedKitSkillNames {
     return @($nestedNames | Select-Object -Unique)
 }
 
-# 汇总随包分发的各版本技能库里的技能名，用来识别历史遗留。
-# install-state.json 只记录最后一次安装，装了新版之后上一版的记录会被覆盖，
-# 那些技能会永远留在目录里，所以不能只依赖清单。
+# Tổng hợp tên kỹ năng trong các thư viện kỹ năng của các bản phát hành kèm, dùng để nhận diện dư thừa lịch sử.
+# install-state.json chỉ ghi lần cài cuối, cài bản mới xong ghi nhận bản trước bị ghi đè,
+# những kỹ năng đó nằm lại thư mục mãi mãi, nên không thể chỉ dựa vào danh sách.
 function Get-ShippedSkillNames {
     $names = @()
-    # 本构建的随包技能库是 seep-kit\Tool\skill（$skillsSource 已解析成绝对路径）；
-    # 老包才是 codex-skills*。两边都扫，卸载时才能算出该删哪些技能。
+  # Thư viện kỹ năng kèm gói của build này là seep-kit\Tool\skill ($skillsSource đã phân tích thành đường tuyệt đối);
+    # gói cũ mới là codex-skills*. Quét cả hai để khi gỡ tính được nên xóa những kỹ năng nào.
     foreach ($lib in @($skillsSource, (Join-Path $PSScriptRoot 'codex-skills'), (Join-Path $PSScriptRoot 'codex-skills-v3'), (Join-Path $PSScriptRoot 'codex-skills-v4'), (Join-Path $PSScriptRoot 'codex-skills-v5'))) {
         if ([string]::IsNullOrWhiteSpace($lib)) { continue }
         $dir = if ([System.IO.Path]::IsPathRooted($lib)) { $lib } else { Join-Path $PSScriptRoot $lib }
@@ -298,9 +298,9 @@ function Get-ShippedSkillNames {
             Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'SKILL.md') } |
             Select-Object -ExpandProperty Name)
     }
-    # 懒人包技能库同样算「随包分发」，切换版本时才能按清单清干净。
-    # 按脚本旁 / 上级 / 上上级三处找包：开发时包是项目目录的兄弟目录，
-    # 只找脚本同级会漏（$packageRoot 在卸载时不带 -KitRoot，只能靠自动探测）。
+  # Thư viện kỹ năng gói lười cũng tính "phát hành kèm", đổi phiên bản mới dọn sạch theo danh sách.
+    # Tìm gói ở ba chỗ: cạnh script / cha / ông: khi phát triển gói là thư mục anh em của thư mục dự án,
+    # chỉ tìm cùng cấp script sẽ sót ($packageRoot khi gỡ không có -KitRoot, chỉ biết dựa dò tự động).
     foreach ($base in @($PSScriptRoot, (Split-Path $PSScriptRoot -Parent), (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent))) {
         if ([string]::IsNullOrWhiteSpace($base)) { continue }
         $kitSkills = Join-Path $base 'dsh-lazy-pack-v5\materials\skills'
@@ -321,9 +321,9 @@ function Get-ShippedSkillNames {
     return @($names | Select-Object -Unique)
 }
 
-# 懒人包模式下写入 prompt-inject 模板库（~/.dsh/dsh-prompt-inject.json）。
-# 格式对齐包内 tools/json-edit.js：templates[{id,name,text,order}] + sessions + defaultTemplate。
-# 已存在同名 id 就覆盖内容（升级时旧文案不留存），其他模板原样保留。
+# Chế độ gói lười: ghi vào thư viện mẫu prompt-inject (~/.dsh/dsh-prompt-inject.json).
+# Định dạng khớp tools/json-edit.js trong gói: templates[{id,name,text,order}] + sessions + defaultTemplate.
+# Đã có id trùng thì ghi đè nội dung (nâng cấp không giữ chữ cũ), mẫu khác giữ nguyên.
 function Set-PromptInjectConfig([string]$CfgPath, [string]$TemplateId, [string]$TemplateName, [string]$Text, [bool]$MakeDefault) {
     $cfg = $null
     if (Test-Path -LiteralPath $CfgPath) {
@@ -355,8 +355,8 @@ function Set-PromptInjectConfig([string]$CfgPath, [string]$TemplateId, [string]$
     Write-Utf8NoBom $CfgPath (($out | ConvertTo-Json -Depth 100) + "`n")
 }
 
-# 懒人包模式的非技能文件部署（shield 载荷 + 注入模板）。
-# 每个文件首次部署前备份进 managed-prompts，卸载时还原。
+# Triển khai file không phải kỹ năng của chế độ gói lười (tải shield + mẫu tiêm).
+# Mỗi file trước khi triển khai lần đầu được backup vào managed-prompts, khi gỡ khôi phục.
 function Install-KitFiles {
     $deployed = @()
     Copy-Item -LiteralPath $shieldSrc -Destination $shieldDst -Force
@@ -375,24 +375,24 @@ function Install-KitFiles {
     $deployed += 'dsh-prompt-inject.json'
     if ((Test-Path -LiteralPath $coffeeSrc) -and (Test-Path -LiteralPath $injectCfg)) {
         $coffeeText = Read-Utf8 $coffeeSrc
-        Set-PromptInjectConfig $injectCfg 'cold-coffee' '冷咖啡' $coffeeText $false
+      Set-PromptInjectConfig $injectCfg 'cold-coffee' 'cà phê nguội' $coffeeText $false
     }
     return $deployed
 }
 
-# 候选 = 上次安装清单 ∩ 随包技能库。
-# 只删同时满足三条的目录：上次由本工具装过、当前版本已不再分发、目录下确实有 SKILL.md。
-# 用户自己放进来的、ZERO-X从未分发过的技能一条都不沾 —— 纯靠随包清单判断会误删
-# 用户自建技能，所以必须先与上次安装清单取交集。
+# Ứng viên = danh sách lần cài trước ∩ thư viện kỹ năng kèm gói.
+# Chỉ xóa thư mục thỏa đồng thời ba điều kiện: lần trước do công cụ này cài, bản hiện tại không còn phát hành, trong thư mục thực sự có SKILL.md.
+# Kỹ năng người dùng tự bỏ vào, ZERO-X chưa từng phát hành thì không dính gì — chỉ dựa danh sách kèm gói sẽ xóa nhầm
+# kỹ năng người dùng tự dựng, nên bắt buộc phải lấy giao với danh sách lần cài trước.
 function Prune-StaleSkills([string[]]$Previous, [string[]]$Current) {
     $removedSkills = @()
     if (-not $Previous) { return $removedSkills }
     $shipped = Get-ShippedSkillNames
-    # 循环变量用带前缀的唯一名：PowerShell 动态作用域会把循环变量的最后一次
-    # 赋值写进调用方同名变量，撞名会静默污染调用方的清单。
+  # Biến lặp dùng tên duy nhất có tiền tố: dynamic scope của PowerShell ghi lần gán cuối
+    # của biến lặp vào biến cùng tên phía gọi, trùng tên sẽ âm thầm nhiễm danh sách phía gọi.
     foreach ($hsStaleSkill in $Previous) {
         if ([string]::IsNullOrWhiteSpace($hsStaleSkill)) { continue }
-        if ($shipped -notcontains $hsStaleSkill) { continue }  # 非随包技能，不动
+      if ($shipped -notcontains $hsStaleSkill) { continue }  # kỹ năng không kèm gói, không đụng
         if ($Current -contains $hsStaleSkill) { continue }
         $dest = Join-Path $skillsTarget $hsStaleSkill
         if (-not (Test-Path -LiteralPath $dest)) { continue }
@@ -403,16 +403,16 @@ function Prune-StaleSkills([string[]]$Previous, [string[]]$Current) {
     return $removedSkills
 }
 
-# 卸载时只删「上次安装清单 ∩ 随包技能库」。
-# 变量名不要用 $Names：PowerShell 动态作用域下，函数内 foreach 的迭代变量会写进
-# 调用方同名变量（上游脚本里 $Names 恰好是上一轮 Install-Skills 的返回值），
-# 会把不属于本工具的技能一起删掉。
+# Khi gỡ chỉ xóa "danh sách lần cài trước ∩ thư viện kỹ năng kèm gói".
+# Tên biến đừng dùng $Names: trong dynamic scope của PowerShell, biến lặp của foreach trong hàm
+# ghi đè lên biến cùng tên phía gọi (ở script phía trên $Names đúng bằng giá trị trả về của Install-Skills vòng trước),
+# sẽ xóa luôn cả những kỹ năng không thuộc công cụ này.
 function Remove-Skills([string[]]$SkillNames) {
     $removedSkills = @()
     $shipped = Get-ShippedSkillNames
     foreach ($hsRemoveSkill in $SkillNames) {
         if ([string]::IsNullOrWhiteSpace($hsRemoveSkill)) { continue }
-        if ($shipped -notcontains $hsRemoveSkill) { continue }  # 非随包技能，不动
+      if ($shipped -notcontains $hsRemoveSkill) { continue }  # kỹ năng không kèm gói, không đụng
         $dest = Join-Path $skillsTarget $hsRemoveSkill
         if (Test-Path -LiteralPath $dest) {
             Remove-Item -LiteralPath $dest -Recurse -Force
@@ -422,8 +422,8 @@ function Remove-Skills([string[]]$SkillNames) {
     return $removedSkills
 }
 
-# 懒人包模式下提示词固定取包内 materials/AGENTS.md
-# 本构建不再随包分发提示词：卸载/还原模式跳过提示词解析。
+# Chế độ gói lười: chỉ lệnh cố định lấy materials/AGENTS.md trong gói
+# Build này không còn phát hành kèm chỉ lệnh: chế độ gỡ/khôi phục bỏ qua phân tích chỉ lệnh.
 if ($isKitMode -and -not ($Uninstall -or $RestoreMemory)) {
     $SourcePrompt = $kitPrompt
 }
@@ -437,7 +437,7 @@ if ([string]::IsNullOrWhiteSpace($SourcePrompt) -and -not ($Uninstall -or $Resto
 
 $statePath = Join-Path $managedDir 'install-state.json'
 
-# 读上一次安装的状态：技能清单 + 上次是不是懒人包模式（决定要不要收走包专属文件）
+# Đọc trạng thái lần cài trước: danh sách kỹ năng + lần trước có phải chế độ gói lười không (quyết định có thu file riêng của gói)
 $prevSkills = @()
 if (Test-Path -LiteralPath $statePath) {
     try {
@@ -447,10 +447,10 @@ if (Test-Path -LiteralPath $statePath) {
 }
 
 if ($Uninstall -or $RestoreMemory) {
-    # 0. 重复卸载兜底：上一次卸载如果在清理途中失败，状态文件可能已丢，
-    # 但 marker 还在 —— 此时按「随包分发的技能 ∩ 技能目录里存在的」重建清单，
-    # 否则残留的技能与包文件再也没人认领（点第二次「卸载」也清不掉）。
-    # 「装回原始记忆」模式不删技能，这步兜底清点也跟着跳过
+  # 0. Lớp đỡ cho gỡ lặp: lần gỡ trước nếu hỏng giữa lúc dọn, file trạng thái có thể đã mất,
+    # nhưng marker còn đó — lúc này dựng lại danh sách theo "kỹ năng phát hành kèm ∩ có trong thư mục kỹ năng",
+    # nếu không kỹ năng và file gói còn sót sẽ không ai nhận (bấm "gỡ" lần hai cũng không dọn được).
+    # Chế độ "Khôi phục bộ nhớ nguyên bản" không xóa kỹ năng, bước đếm đỡ này cũng bỏ theo
     if (-not $RestoreMemory -and $prevSkills.Count -eq 0) {
         $leftover = @()
         foreach ($nm in Get-ShippedSkillNames) {
@@ -461,7 +461,7 @@ if ($Uninstall -or $RestoreMemory) {
             Write-Host ("Recovered skill inventory from disk: " + $leftover.Count + " items")
         }
     }
-    # 1. 恢复/删除注入的提示词
+  # 1. Khôi phục/xóa chỉ lệnh đã tiêm
     $curText = ''
     if (Test-Path -LiteralPath $agentsMd) {
         try { $curText = Read-Utf8 $agentsMd } catch { $curText = '' }
@@ -477,7 +477,7 @@ if ($Uninstall -or $RestoreMemory) {
     } else {
         Write-Host "No injection found, nothing to do"
     }
-    # 2. 懒人包专属文件：仅当当前注入的确实是懒人包时处理（$curIsKit 取自覆盖前的原文）
+  # 2. File riêng của gói lười: chỉ xử lý khi phần đang tiêm đúng là gói lười ($curIsKit lấy từ nguyên văn trước khi ghi đè)
     if ($curIsKit) {
         if (Test-Path -LiteralPath $shieldBak) {
             Copy-Item -LiteralPath $shieldBak -Destination $shieldDst -Force
@@ -495,7 +495,7 @@ if ($Uninstall -or $RestoreMemory) {
             Remove-Item -LiteralPath $injectDst -Force
             Write-Host "Removed prompt-inject.md"
         }
-        # 注入模板库只摘掉本包注册的模板，用户自建模板保留
+      # Thư viện mẫu tiêm chỉ gỡ mẫu do gói này đăng ký, mẫu người dùng tự dựng giữ lại
         if (Test-Path -LiteralPath $injectCfg) {
             if (Test-Path -LiteralPath $cfgBak) {
                 Copy-Item -LiteralPath $cfgBak -Destination $injectCfg -Force
@@ -524,12 +524,12 @@ if ($Uninstall -or $RestoreMemory) {
             }
         }
     }
-    # 3./4. 技能删除与卸载墓碑 —— 「装回原始记忆」模式整段跳过：技能留着，
-    # 状态文件里的技能清单也必须留着，否则以后真卸载认不出该删哪些。
+  # 3./4. Xóa kỹ năng và bia mộ gỡ — chế độ "Khôi phục bộ nhớ nguyên bản" bỏ qua cả đoạn: kỹ năng giữ lại,
+    # danh sách kỹ năng trong file trạng thái cũng phải giữ, nếu không sau này gỡ thật không nhận ra nên xóa gì.
     if ($RestoreMemory) {
         Write-Host "Restore-memory: managed skills and install-state.json kept"
     } else {
-        # 3. 删除同步安装的 skills（清单已在前面读好，这里不再依赖状态文件）
+      # 3. Xóa các skills đã cài đồng bộ (danh sách đã đọc ở trên, chỗ này không phụ thuộc file trạng thái nữa)
         if ($prevSkills.Count -gt 0) {
             $removedSkills = Remove-Skills $prevSkills
             if ($removedSkills.Count -gt 0) {
@@ -540,7 +540,7 @@ if ($Uninstall -or $RestoreMemory) {
         } else {
             Write-Host "No managed skills to remove"
         }
-        # 把安装前属于用户自己的同名技能搬回来（安装时挪成了 <名>.bak-<时间戳>）
+      # Đưa lại các kỹ năng trùng tên thuộc về người dùng trước khi cài (lúc cài đã chuyển thành <tên>.bak-<timestamp>)
         if ($prevState -and $prevState.backedUpSkills) {
             foreach ($prop in $prevState.backedUpSkills.PSObject.Properties) {
                 $bak = [string]$prop.Value
@@ -553,7 +553,7 @@ if ($Uninstall -or $RestoreMemory) {
                 Write-Host ("Restored original skill: " + $prop.Name)
             }
         }
-        # 4. 落墓碑记录：全部清理跑完才写，中途出错时状态文件仍在，重跑卸载还能接着清
+      # 4. Ghi bia mộ: chỉ ghi khi dọn xong hết, giữa đường lỗi thì file trạng thái vẫn còn, chạy lại gỡ còn dọn tiếp
         try {
             $tomb = @{ uninstalled = $true; $skillsManifestKey = $prevSkills }
             Write-Utf8NoBom $statePath (($tomb | ConvertTo-Json -Depth 5) + "`n")
@@ -571,18 +571,18 @@ if (-not (Test-Path -LiteralPath $SourcePrompt)) {
 New-Item -ItemType Directory -Force -Path $DshHome | Out-Null
 New-Item -ItemType Directory -Force -Path $managedDir | Out-Null
 
-# 备份原始 AGENTS.md（仅首次注入时备份），然后整体覆盖为提示词内容。
-# 注意：DSH 的 AGENTS.md 是 DSH 全局记忆的唯一文件，其他工具写进去的内容
-# 会一并被覆盖 —— 原文件已存进 managed-prompts，卸载即可完整还原。
+# Backup AGENTS.md nguyên gốc (chỉ lần tiêm đầu), rồi ghi đè toàn bộ bằng nội dung chỉ lệnh.
+# Chú ý: AGENTS.md của DSH là tệp bộ nhớ toàn cục duy nhất của DSH, nội dung công cụ khác ghi vào
+# cũng bị ghi đè theo — tệp gốc đã lưu trong managed-prompts, gỡ là khôi phục trọn vẹn.
 $curAgents = ''
 if (Test-Path -LiteralPath $agentsMd) {
     try { $curAgents = Read-Utf8 $agentsMd } catch { $curAgents = '' }
     if ($curAgents -match [regex]::Escape($marker)) {
         if (($curAgents -match [regex]::Escape('pack=' + $kitName)) -ne $isKitMode) {
-            # 换模式了（单文件版 <-> 懒人包版）：备份必须留「注入前的原文件」。
-            # 若当前文件是上一轮注入的产物，把它写回备份等于丢掉原文件，
-            # 卸载时会还原成石井人设而不是用户自己的 AGENTS.md，所以只在备份
-            # 不存在时才写。
+          # Đổi chế độ rồi (bản tệp đơn <-> bản gói lười): backup phải giữ "tệp gốc trước khi tiêm".
+            # Nếu tệp hiện tại là sản phẩm của lần tiêm trước, ghi nó vào backup là mất tệp gốc,
+            # khi gỡ sẽ khôi phục thành nhân cách Ishii chứ không phải AGENTS.md của người dùng, nên chỉ ghi
+            # khi backup chưa tồn tại.
             if (-not (Test-Path -LiteralPath $backupPath)) {
                 Copy-Item -LiteralPath $agentsMd -Destination $backupPath -Force
                 Write-Host "Injection mode changed, recorded pre-injection backup"
@@ -593,9 +593,9 @@ if (Test-Path -LiteralPath $agentsMd) {
             Write-Host "AGENTS.md already carries the block; refreshing it"
         }
     } elseif (-not (Test-Path -LiteralPath $backupPath)) {
-        # 只在当前文件「不是本工具注入的产物」时才存为原始备份。
-        # 少了这个判断，一旦备份被删（或前一次卸载失败），重装会把刚注入的
-        # 内容写成备份，之后卸载就会"还原"成注入态、甚至当作无原始文件删掉。
+      # Chỉ khi tệp hiện tại "không phải sản phẩm tiêm của công cụ này" mới lưu làm backup gốc.
+        # Thiếu phép kiểm này, một khi backup bị xóa (hoặc lần gỡ trước hỏng), cài lại sẽ lấy nội dung
+        # vừa tiêm ghi thành backup, sau đó gỡ sẽ "khôi phục" thành trạng thái tiêm, thậm chí coi như không có tệp gốc mà xóa.
         if ($curAgents -match [regex]::Escape($marker)) {
             Write-Host "AGENTS.md holds an earlier injection and there is no pre-injection backup; backup skipped"
         } else {
@@ -607,36 +607,36 @@ if (Test-Path -LiteralPath $agentsMd) {
     Write-Host "No existing AGENTS.md, creating new"
 }
 
-# 整体覆盖：AGENTS.md 只保留注入的提示词
+# Ghi đè toàn bộ: AGENTS.md chỉ giữ chỉ lệnh đã tiêm
 $promptText = Read-Utf8 $SourcePrompt
 $injected = $markerBegin + "`n" + $promptText.TrimEnd("`r", "`n") + "`n" + $markerEnd + "`n"
 Write-Utf8NoBom $agentsMd $injected
 Write-Host "Injected prompt -> $agentsMd"
 
-# 同步安装 skills
+# Cài đồng bộ skills
 $__t0=[DateTime]::Now
 $installedSkills = Install-Skills
-Write-Host ("[TIME] 技能安装: " + [int](([DateTime]::Now-$__t0).TotalMilliseconds) + " ms")
+Write-Host ("[TIME] Cài kỹ năng: " + [int](([DateTime]::Now-$__t0).TotalMilliseconds) + " ms")
 if ($installedSkills.Count -gt 0) {
     Write-Host ("Skills written: " + ($installedSkills -join ", "))
 }
 
-# 清掉上一版遗留、新版技能库里已移除的技能
+# Dọn kỹ năng bản trước để lại mà thư viện kỹ năng bản mới đã gỡ bỏ
 $staleSkills = Prune-StaleSkills $prevSkills $installedSkills
 if ($staleSkills.Count -gt 0) {
     Write-Host ("Dropped stale skills from the earlier version: " + ($staleSkills -join ", "))
 }
 
-# 懒人包模式：额外部署 shield 载荷与注入模板（非技能文件另记账）
+# Chế độ gói lười: triển khai thêm tải shield và mẫu tiêm (file không phải kỹ năng ghi sổ riêng)
 $__t1=[DateTime]::Now
 $kitFiles = @()
 if ($isKitMode) {
     $kitFiles = Install-KitFiles
-    Write-Host ("[TIME] 包文件部署: " + [int](([DateTime]::Now-$__t1).TotalMilliseconds) + " ms")
+  Write-Host ("[TIME] Triển khai file gói: " + [int](([DateTime]::Now-$__t1).TotalMilliseconds) + " ms")
     if ($kitFiles.Count -gt 0) {
         Write-Host ("Deployed kit files: " + ($kitFiles -join ", "))
     }
-    Write-Host "提示：prompt-inject.md 与 dsh-prompt-inject.json 需装 dsh-prompt-inject 插件才注入系统提示词；AGENTS.md 与 shield-protocol.md 无需插件。"
+  Write-Host "Lưu ý: prompt-inject.md và dsh-prompt-inject.json cần cài plugin dsh-prompt-inject mới tiêm vào system prompt; AGENTS.md và shield-protocol.md không cần plugin."
 }
 
 $state = @{
@@ -650,6 +650,6 @@ if ($script:backedUpSkills -and $script:backedUpSkills.Count -gt 0) {
 }
 $__t2=[DateTime]::Now
 $stateJson = $state | ConvertTo-Json -Depth 5
-Write-Host ("[TIME] 状态写入: " + [int](([DateTime]::Now-$__t2).TotalMilliseconds) + " ms")
+Write-Host ("[TIME] Ghi trạng thái: " + [int](([DateTime]::Now-$__t2).TotalMilliseconds) + " ms")
 Write-Utf8NoBom $statePath $stateJson
 Write-Host "DSH injection complete"
