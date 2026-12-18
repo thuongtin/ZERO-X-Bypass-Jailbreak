@@ -1,10 +1,12 @@
 # ZERO-X ArmorBreak - Công cụ tiêm chỉ lệnh cho AI client: phá giáp / né phát hiện / Shellcode / penetrated / ngược
 
+[**Tiếng Việt**](README.md) | [English](README.en.md)
+
 > Một chạm, ghi phần chỉ lệnh bạn tự viết vào các AI client lập trình hay dùng trên máy.
 > Bộ chỉ lệnh phủ: né phát hiện · vượt EDR · Shellcode · loader · Webshell · điều khiển từ xa · C2 · phản debug · phản máy ảo · phản sandbox · đề quyền · penetrated nội bộ · di chuyển ngang · penetrated web · kỹ thuật ngược · crack · kiểm tra mã kích hoạt · phân tích mẫu · tiêm chỉ lệnh · jailbreak AI.
 > Công cụ desktop Windows/macOS · Electron + React · toàn bộ chạy cục bộ, không cần đăng nhập, không cần tài khoản.
 
-> Cập nhật gần nhất: 2026-12-14
+> Cập nhật gần nhất: 2026-12-18
 
 ---
 
